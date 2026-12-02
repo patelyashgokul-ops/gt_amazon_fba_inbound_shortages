@@ -2,7 +2,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError, UserError
-from .common import manager
+from .common import manager, whole
 from .receipt import clean_defaults
 from .claim_tools import CATEGORIES
 
@@ -45,12 +45,18 @@ class Policy(models.Model):
     def create(self, vals_list):
         manager(self.env)
         for vals in vals_list:
+            for key in ('earliest_offset', 'latest_offset'):
+                if key in vals:
+                    whole(vals[key], key, positive=False)
             if any(vals.get(k) for k in ('verified_by', 'verified_at')) or vals.get('verification', 'unverified') != 'unverified':
                 raise AccessError(_('Use the documented manager verification action.'))
         return super(Policy, clean_defaults(self)).create(vals_list)
 
     def write(self, vals):
         manager(self.env)
+        for key in ('earliest_offset', 'latest_offset'):
+            if key in vals:
+                whole(vals[key], key, positive=False)
         if {'verification', 'verified_by', 'verified_at', 'company_id'} & vals.keys():
             raise AccessError(_('Policy verification and company are controlled.'))
         self._lock_scope()
@@ -69,6 +75,8 @@ class Policy(models.Model):
         # Serialize policy verification and selection against company scope.
         for company_id in sorted(self.company_id.ids):
             self.env.cr.execute('SELECT pg_advisory_xact_lock(%s, %s)', [3904, company_id])
+            # Row-version fence prevents phantom policy selection under REPEATABLE READ.
+            self.env.cr.execute('UPDATE res_company SET id=id WHERE id=%s', [company_id])
 
     @api.constrains('effective_start', 'effective_end', 'earliest_offset', 'latest_offset', 'timezone', 'account_id', 'marketplace_identifier', 'reminder_days')
     def _validate_policy(self):

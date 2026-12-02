@@ -389,7 +389,11 @@ class Claim(models.Model):
         if self.submitted_revision_id or self.state in ('cancelled', 'resolved'):
             raise UserError(_('Submitted or closed cases require a documented material-change review; ordinary refresh is prohibited.'))
         r = self.shipment_id.current_reconciliation_id
-        r._validate_ready(check_review=True)
+        if r.shortage_units:
+            r._validate_ready(check_review=True)
+        elif (r.state != 'current' or r.coverage_status != 'complete' or not r.status_verified or
+              r.amazon_status != 'closed' or r.readiness != 'reviewed' or not r.review_id):
+            raise UserError(_('A complete, current manager-reviewed reconciliation is required even when the shortage disappears.'))
         changes = r.comparison(self.reconciliation_id.id)
         self._withdraw()
         self._put({'state': 'investigating', 'reconciliation_id': r.id, 'receipt_id': r.receipt_id.id,
@@ -410,6 +414,8 @@ class Claim(models.Model):
         self.checklist_ids._retire()
         self._put({'deadline_verified': False, 'eligibility_status': 'pending'})
         self._event('source', canonical(changes))
+        if not r.shortage_units:
+            self._event('investigation', 'Current shortage disappeared. No ordinary shortage claim submission is permitted; manager cancellation or closure review is required.')
         return True
 
     def _wizard(self, operation):
