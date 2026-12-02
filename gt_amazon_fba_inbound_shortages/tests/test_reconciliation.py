@@ -315,6 +315,7 @@ class TestReconciliation(FbaCase):
         accounts=self.env['account.move'].search_count([]) if 'account.move' in self.env else None
         b=self.batch();attachment=b.attachment_id;checksum=b.raw_checksum;b.action_apply()
         self.assertEqual((self.s.snapshot,self.s.fingerprint,self.content.quantity),(snapshot,fp,qty))
+        self.assertEqual(self.dispatch.actual_qty,10)
         self.assertEqual(b.attachment_id,attachment);self.assertEqual(b.raw_checksum,checksum);b._source()
         self.assertEqual(stock,{m:self.env[m].search([]).read(['id','quantity']) for m in stock})
         if accounts is not None:self.assertEqual(accounts,self.env['account.move'].search_count([]))

@@ -546,6 +546,14 @@ class ReconciliationShipment(models.Model):
         return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.reconciliation',
                 'res_id': self.current_reconciliation_id.id, 'view_mode': 'form'}
 
+    def action_review_discrepancies(self):
+        self.ensure_one()
+        operator(self.env)
+        self._allowed_company()
+        if not self.current_reconciliation_id:
+            raise UserError(_('Reconcile the current receipt snapshot before reviewing discrepancies.'))
+        return self.current_reconciliation_id.action_review()
+
     def action_reconciliation_history(self):
         self.ensure_one()
         self._allowed_company()
