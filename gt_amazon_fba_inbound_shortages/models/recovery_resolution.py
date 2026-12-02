@@ -1,0 +1,344 @@
+"""Receipt provenance, conflict review and internal claim resolution."""
+from odoo import api, fields, models, Command, _
+from odoo.exceptions import AccessError, ValidationError, UserError
+from .common import manager, whole
+from .receipt import operator, clean_defaults
+
+
+class RecoveryReview(models.Model):
+    _name = 'gt.fba.recovery.review'
+    _inherit = 'gt.fba.calculated.mixin'
+    _description = 'Receipt recovery candidate and allocation conflict'
+    _order = 'id desc'
+    claim_id = fields.Many2one('gt.fba.claim', required=True, check_company=True, index=True)
+    identity = fields.Char(required=True)
+    receipt_id = fields.Many2one('gt.fba.import.batch', required=True, check_company=True)
+    reconciliation_id = fields.Many2one('gt.fba.reconciliation', required=True, check_company=True)
+    kind = fields.Selection([('candidate', 'Receipt Recovery Candidate'), ('overlap', 'Potential Recovery Overlap'),
+        ('correction', 'Receipt Correction Discrepancy'), ('money', 'Monetary Reversal Settlement Review')], required=True)
+    submitted_units = fields.Float()
+    previously_recovered = fields.Float()
+    baseline_received = fields.Float()
+    observed_received = fields.Float()
+    candidate_units = fields.Float()
+    overlap_units = fields.Float()
+    state = fields.Selection([('open', 'Manager Review Required'), ('authorized', 'Allocation Authorized'), ('dismissed', 'Investigated / No Allocation')], default='open', required=True)
+    reason = fields.Text()
+    evidence_ids = fields.Many2many('gt.fba.evidence', check_company=True)
+    reviewed_by = fields.Many2one('res.users')
+    reviewed_at = fields.Datetime()
+    recovery_id = fields.Many2one('gt.fba.recovery', check_company=True)
+    _source_unique = models.Constraint('UNIQUE(claim_id, identity, receipt_id, kind)', 'This exact receipt observation is already reviewed.')
+
+    def action_review(self):
+        manager(self.env)
+        self.ensure_one()
+        self._allowed_company()
+        return self.claim_id._resolution_wizard('conflict', review=self)
+
+
+class RecoveryResolution(models.Model):
+    _inherit = 'gt.fba.claim'
+    recovery_review_ids = fields.One2many('gt.fba.recovery.review', 'claim_id')
+    recovery_resolution = fields.Selection([('open', 'Open Resolution'), ('recovered', 'Closed Fully Recovered'),
+        ('unrecovered', 'Closed With Unrecovered Units'), ('review', 'Resolution Review Required')], default='open', readonly=True, index=True)
+    resolution_reason = fields.Text(readonly=True)
+    resolved_by = fields.Many2one('res.users', readonly=True)
+    resolved_at = fields.Datetime(readonly=True)
+    effective_submitted_units = fields.Float(compute='_recovery_metrics', store=True)
+    inventory_found_units = fields.Float(compute='_recovery_metrics', store=True)
+    inventory_replacement_units = fields.Float(compute='_recovery_metrics', store=True)
+    cash_reimbursed_units = fields.Float(compute='_recovery_metrics', store=True)
+    total_recovered_units = fields.Float(compute='_recovery_metrics', store=True)
+    unresolved_units = fields.Float(compute='_recovery_metrics', store=True)
+    unit_recovery_percentage = fields.Float(compute='_recovery_metrics', store=True, aggregator=False)
+    inventory_cost_equivalent = fields.Monetary(compute='_recovery_metrics', store=True)
+    cash_cost_equivalent = fields.Monetary(compute='_recovery_metrics', store=True)
+    actual_net_cash = fields.Monetary(compute='_recovery_metrics', store=True)
+    unallocated_cash = fields.Monetary(compute='_recovery_metrics', store=True)
+    unresolved_cost = fields.Monetary(compute='_recovery_metrics', store=True)
+    cash_variance = fields.Monetary(compute='_recovery_metrics', store=True)
+    pending_conflict_count = fields.Integer(compute='_recovery_metrics', store=True)
+    recovery_count = fields.Integer(compute='_recovery_metrics', store=True)
+    reversal_count = fields.Integer(compute='_recovery_metrics', store=True)
+    last_recovery_date = fields.Date(compute='_recovery_metrics', store=True)
+    recovery_status = fields.Selection([(k, v) for k, v in [('none', 'Not Started'), ('pending', 'Recovery Pending Verification'),
+        ('partial', 'Partially Recovered'), ('full', 'Fully Recovered'), ('conflict', 'Recovery Conflict'),
+        ('closed', 'Closed With Unrecovered Units')]], compute='_recovery_metrics', store=True, index=True)
+
+    @api.depends('submitted_revision_id', 'recovery_ids.state', 'recovery_ids.company_amount',
+        'recovery_ids.line_ids.quantity', 'recovery_ids.line_ids.cash_amount', 'recovery_ids.recovery_date',
+        'recovery_review_ids.state', 'recovery_resolution')
+    def _recovery_metrics(self):
+        for c in self:
+            rows = list(c._recovery_by_identity().values())
+            posted = c.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
+            c.effective_submitted_units = sum(r['submitted'] for r in rows)
+            c.total_recovered_units = sum(r['recovered'] for r in rows)
+            c.unresolved_units = sum(r['unresolved'] for r in rows)
+            c.cash_reimbursed_units = sum(r['cash'] for r in rows)
+            c.inventory_found_units = sum(r.units for r in posted if r.recovery_type == 'found') - sum(
+                r.units for r in posted if r.recovery_type == 'inventory_reverse' and r.reversal_of_id.recovery_type == 'found')
+            c.inventory_replacement_units = sum(r.units for r in posted if r.recovery_type == 'replacement') - sum(
+                r.units for r in posted if r.recovery_type == 'inventory_reverse' and r.reversal_of_id.recovery_type == 'replacement')
+            c.inventory_cost_equivalent = sum(r['inventory'] * r['cost'] for r in rows)
+            c.cash_cost_equivalent = sum(r['cash'] * r['cost'] for r in rows)
+            c.unresolved_cost = sum(r['unresolved'] * r['cost'] for r in rows)
+            c.actual_net_cash = sum(r.company_amount * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash'))
+            c.unallocated_cash = sum(r.company_currency_id.round(r.unallocated_cash * r.exchange_rate) * (-1 if r.recovery_type == 'cash_reverse' else 1)
+                for r in posted if r.recovery_type.startswith('cash'))
+            # Variance only includes allocations with explicitly verified units and cash.
+            c.cash_variance = sum((r.company_currency_id.round(l.cash_amount * r.exchange_rate) - l.quantity * l.unit_cost)
+                * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash')
+                for l in r.line_ids if l.quantity and l.cash_amount)
+            c.unit_recovery_percentage = 100 * c.total_recovered_units / c.effective_submitted_units if c.effective_submitted_units else 0
+            c.pending_conflict_count = len(c.recovery_review_ids.filtered(lambda r: r.state == 'open' and r.kind != 'candidate'))
+            c.recovery_count = len(posted)
+            c.reversal_count = len(posted.filtered(lambda r: r.recovery_type.endswith('reverse')))
+            c.last_recovery_date = max(posted.mapped('recovery_date'), default=False)
+            c.recovery_status = ('conflict' if c.pending_conflict_count or c.recovery_resolution == 'review' else
+                'closed' if c.recovery_resolution == 'unrecovered' else 'full' if c.effective_submitted_units and not c.unresolved_units else
+                'partial' if c.total_recovered_units else 'pending' if any(r.state in ('pending', 'verified') for r in c.recovery_ids) else 'none')
+
+    def _resolution_wizard(self, operation, review=False):
+        self.ensure_one()
+        self._allowed_company()
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.resolution.wizard', 'view_mode': 'form', 'target': 'new',
+            'context': {'default_claim_id': self.id, 'default_company_id': self.company_id.id,
+                'default_operation': operation, 'default_review_id': review.id if review else False}}
+
+    def action_close_recovered_claim(self):
+        manager(self.env)
+        return self._resolution_wizard('recovered')
+
+    def action_close_with_unrecovered_units(self):
+        manager(self.env)
+        return self._resolution_wizard('unrecovered')
+
+    def action_reopen_resolution_review(self):
+        manager(self.env)
+        return self._resolution_wizard('reopen')
+
+    def action_record_inventory_recovery(self):
+        return self._new_recovery('found')
+
+    def action_record_cash_reimbursement(self):
+        return self._new_recovery('cash')
+
+    def _new_recovery(self, kind):
+        self.ensure_one()
+        operator(self.env)
+        self._allowed_company()
+        if not self.submitted_revision_id:
+            raise UserError(_('Record the actual claim submission first.'))
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.recovery', 'view_mode': 'form',
+            'context': {'default_claim_id': self.id, 'default_company_id': self.company_id.id, 'default_recovery_type': kind,
+                'default_currency_id': self.currency_id.id}}
+
+    def action_recoveries(self):
+        return self._recovery_action('gt.fba.recovery', [('claim_id', '=', self.id)])
+
+    def action_recovery_reversals(self):
+        return self._recovery_action('gt.fba.recovery', [('claim_id', '=', self.id), ('recovery_type', 'in', ['cash_reverse', 'inventory_reverse'])])
+
+    def action_recovery_conflicts(self):
+        return self._recovery_action('gt.fba.recovery.review', [('claim_id', '=', self.id)])
+
+    def _recovery_action(self, model, domain):
+        self.ensure_one()
+        self._allowed_company()
+        return {'type': 'ir.actions.act_window', 'res_model': model, 'view_mode': 'list,form', 'domain': domain,
+            'context': {'default_claim_id': self.id, 'default_company_id': self.company_id.id}}
+
+    def _review_receipts(self):
+        self.ensure_one()
+        self._lock()
+        if not self.submitted_revision_id:
+            return
+        rec = self.shipment_id.current_reconciliation_id
+        current = {l.canonical_identity: l for l in rec.line_ids if l.received_known and not l.unexpected}
+        net = self._recovery_by_identity()
+        for baseline in self.submitted_revision_id.snapshot.get('lines', []):
+            identity = baseline['identity']
+            observed = current.get(identity)
+            if not observed or not baseline['approved_qty']:
+                continue
+            # Compare cumulative receipt quantities against submitted history, never sum report deltas.
+            change = observed.received_qty - baseline['received_qty']
+            attributed = sum(l.quantity * (-1 if r.recovery_type == 'inventory_reverse' else 1)
+                for r in self.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
+                for l in r.line_ids if l.identity == identity and l.receipt_id and r.recovery_type in ('found', 'inventory_reverse'))
+            candidate = min(change, baseline['approved_qty']) - attributed
+            kind = 'correction' if change < attributed else 'overlap' if candidate > 0 and net[identity]['cash'] > 0 else 'candidate'
+            if candidate <= 0 and kind != 'correction':
+                continue
+            existing = self.recovery_review_ids.filtered(lambda r: r.receipt_id == rec.receipt_id and r.identity == identity and r.kind == kind)
+            if existing:
+                continue
+            review = self.env['gt.fba.recovery.review']._insert({'company_id': self.company_id.id, 'claim_id': self.id,
+                'identity': identity, 'receipt_id': rec.receipt_id.id, 'reconciliation_id': rec.id, 'kind': kind,
+                'submitted_units': baseline['approved_qty'], 'previously_recovered': net[identity]['recovered'],
+                'baseline_received': baseline['received_qty'], 'observed_received': observed.received_qty,
+                'candidate_units': candidate if candidate > 0 else 0,
+                'overlap_units': min(candidate, net[identity]['cash']) if kind == 'overlap' else attributed - change if kind == 'correction' else 0})
+            self._recovery_audit('receipt_candidate' if kind == 'candidate' else 'overlap', 'Receipt observation requires review: %s / %s' % (identity, kind))
+            self._activity('recovery-review-%s' % review.id, 'Review exact receipt change and existing cash allocations before recording recovery.')
+
+    def action_review_later_receipts(self):
+        operator(self.env)
+        self._review_receipts()
+        return self.action_recovery_conflicts()
+
+    def _recovery_audit(self, kind, reason, recovery=False):
+        self.ensure_one()
+        self.env['gt.fba.recovery.event']._insert({'company_id': self.company_id.id, 'claim_id': self.id,
+            'recovery_id': recovery.id if recovery else False, 'kind': kind, 'reason': reason,
+            'user_id': self.env.uid, 'event_date': fields.Datetime.now(), 'result_values': self.recovery_summary})
+
+    @api.model
+    def _cron_recovery_review(self):
+        operator(self.env)
+        for c in self.search([('company_id', 'in', self.env.companies.ids), ('submitted_revision_id', '!=', False)], limit=100, order='write_date,id'):
+            c._review_receipts()
+            if c.external_status in ('closed', 'rejected') and c.unresolved_units and c.recovery_resolution == 'open':
+                c._activity('external-closed-unresolved', 'External case closed with unresolved units. Manager resolution required.')
+            c._put({'notes': c.notes})
+
+
+class RecoveryShipment(models.Model):
+    _inherit = 'gt.fba.shipment'
+
+    def _set_reconciliation_pointers(self, vals):
+        result = super()._set_reconciliation_pointers(vals)
+        if 'current_reconciliation_id' in vals:
+            for c in self.claim_ids.filtered('submitted_revision_id'):
+                c._review_receipts()
+        return result
+
+
+class ResolutionWizard(models.TransientModel):
+    _name = 'gt.fba.resolution.wizard'
+    _inherit = 'gt.fba.company.mixin'
+    _description = 'Documented manager recovery decision'
+    claim_id = fields.Many2one('gt.fba.claim', required=True, check_company=True)
+    operation = fields.Selection([('recovered', 'Close Fully Recovered'), ('unrecovered', 'Close With Unrecovered Units'),
+        ('reopen', 'Reopen Resolution Review'), ('conflict', 'Resolve Recovery Conflict')], required=True)
+    review_id = fields.Many2one('gt.fba.recovery.review', check_company=True)
+    reason = fields.Text(required=True)
+    evidence_ids = fields.Many2many('gt.fba.evidence', check_company=True)
+    allocation_authorized = fields.Boolean(string='Evidence supports distinct, non-overlapping allocation')
+
+    def action_execute(self):
+        self.ensure_one()
+        manager(self.env)
+        self._allowed_company()
+        c = self.claim_id
+        c._lock()
+        if self.company_id != c.company_id or not self.reason.strip() or not c.submitted_revision_id:
+            raise ValidationError(_('Provide a submitted claim and documented decision in the same company.'))
+        if any(e.claim_id != c or e.status != 'verified' for e in self.evidence_ids):
+            raise ValidationError(_('Use verified evidence belonging to this exact claim.'))
+        if self.operation == 'conflict':
+            r = self.review_id
+            if r.claim_id != c or r.state != 'open' or not self.evidence_ids:
+                raise ValidationError(_('An open exact-claim review and verified evidence are required.'))
+            r._update({'state': 'authorized' if self.allocation_authorized and r.kind != 'correction' else 'dismissed',
+                'reason': self.reason, 'evidence_ids': [Command.set(self.evidence_ids.ids)], 'reviewed_by': self.env.uid, 'reviewed_at': fields.Datetime.now()})
+            c._close_activities('recovery-review-%s' % r.id)
+            c._recovery_audit('conflict_resolved', self.reason)
+        else:
+            if self.operation != 'reopen':
+                if c.pending_conflict_count or c.recovery_ids.filtered(lambda r: r.recovery_type.endswith('reverse') and r.state in ('pending', 'verified')):
+                    raise UserError(_('Resolve material conflicts and pending reversal reviews before closure.'))
+                if self.operation == 'recovered' and (not c.effective_submitted_units or c.unresolved_units):
+                    raise UserError(_('All submitted units must be effectively recovered.'))
+                if self.operation == 'unrecovered' and not c.unresolved_units:
+                    raise UserError(_('Use recovered closure when no units remain unresolved.'))
+            c._put({'recovery_resolution': 'review' if self.operation == 'reopen' else self.operation,
+                'resolution_reason': self.reason, 'resolved_by': self.env.uid, 'resolved_at': fields.Datetime.now()})
+            c._recovery_audit('claim_reopened' if self.operation == 'reopen' else 'claim_closed_' + self.operation, self.reason)
+        return {'type': 'ir.actions.act_window_close'}
+
+
+class RecoveryExtended(models.Model):
+    _inherit = 'gt.fba.recovery'
+    external_transaction_date = fields.Date()
+    amazon_reason = fields.Text()
+    allocation_basis = fields.Text()
+
+    def _validate(self):
+        super()._validate()
+        c = self.claim_id
+        if not self.recovery_type.endswith('reverse'):
+            for l in self.line_ids:
+                material = c.recovery_review_ids.filtered(lambda r: r.identity == l.identity and r.state == 'open' and r.kind != 'candidate')
+                if material:
+                    raise UserError(_('Manager must resolve the material recovery conflict before allocating this identity.'))
+                if l.receipt_id:
+                    r = l.review_id
+                    if not r or r.claim_id != c or r.identity != l.identity or r.receipt_id != l.receipt_id or r.state != 'authorized':
+                        raise ValidationError(_('Receipt recovery requires an authorized exact-source review.'))
+                    used = sum(a.quantity for t in c.recovery_ids.filtered(lambda t: t.state in ('posted', 'fully_reversed')) for a in t.line_ids if a.review_id == r)
+                    if used + l.quantity > r.candidate_units:
+                        raise ValidationError(_('This receipt change has already been allocated or exceeds its candidate units.'))
+        if self.recovery_type in ('found', 'replacement', 'cash'):
+            existing = c._recovery_by_identity()
+            for l in self.line_ids:
+                cross_kind = existing[l.identity]['cash'] if self.recovery_type in ('found', 'replacement') else existing[l.identity]['inventory']
+                if cross_kind and l.quantity and not l.explanation.strip():
+                    raise ValidationError(_('Document the distinct units and transaction allocation basis.'))
+
+    def action_post_recovery(self):
+        before = {r.id: r.claim_id.recovery_summary for r in self}
+        result = super().action_post_recovery()
+        for r in self:
+            r.claim_id._recovery_audit('full_reversal' if r.reversal_of_id.state == 'fully_reversed' else 'partial_reversal' if r.reversal_of_id else 'recovery_posted', r.source, r)
+            if r.recovery_type.endswith('reverse'):
+                if r.claim_id.recovery_resolution in ('recovered', 'unrecovered'):
+                    r.claim_id._put({'recovery_resolution': 'review'})
+                    r.claim_id._recovery_audit('claim_reopened', 'Posted reversal affects a previously closed resolution.', r)
+                if r.recovery_type == 'cash_reverse' and not r.units:
+                    r.claim_id._activity('money-reversal-%s' % r.id, 'Cash clawback has no verified unit reversal. Review quantity settlement.')
+            self.env['gt.fba.recovery.event']._insert({'company_id': r.company_id.id, 'claim_id': r.claim_id.id,
+                'recovery_id': r.id, 'kind': 'effective_values', 'reason': r.source, 'previous_values': before[r.id],
+                'result_values': r.claim_id.recovery_summary, 'user_id': self.env.uid, 'event_date': fields.Datetime.now()})
+        return result
+
+
+class RecoveryLineExtended(models.Model):
+    _inherit = 'gt.fba.recovery.line'
+    receipt_id = fields.Many2one('gt.fba.import.batch', check_company=True, ondelete='restrict')
+    review_id = fields.Many2one('gt.fba.recovery.review', check_company=True, ondelete='restrict')
+    merchant_sku = fields.Char(compute='_identity_details', store=True)
+    fnsku = fields.Char(compute='_identity_details', store=True)
+    asin = fields.Char(compute='_identity_details', store=True)
+    product_id = fields.Many2one('product.product', compute='_identity_details', store=True)
+    company_currency_id = fields.Many2one(related='company_id.currency_id')
+    recovery_date = fields.Date(related='recovery_id.recovery_date', store=True)
+    recovery_type = fields.Selection(related='recovery_id.recovery_type', store=True)
+    ledger_units = fields.Float(compute='_ledger', store=True)
+    ledger_cost = fields.Monetary(compute='_ledger', store=True, currency_field='company_currency_id')
+    ledger_cash_allocation = fields.Monetary(compute='_ledger', store=True, currency_field='company_currency_id')
+
+    @api.depends('identity', 'claim_id')
+    def _identity_details(self):
+        for l in self:
+            original = l.claim_id.line_ids.filtered(lambda a: a.identity == l.identity)[:1]
+            l.merchant_sku, l.fnsku, l.asin, l.product_id = original.merchant_sku, original.fnsku, original.asin, original.product_id
+
+    @api.depends('quantity', 'cash_amount', 'recovery_id.state', 'recovery_id.exchange_rate')
+    def _ledger(self):
+        for l in self:
+            sign = -1 if l.recovery_type.endswith('reverse') else 1
+            posted = l.recovery_id.state in ('posted', 'fully_reversed')
+            l.ledger_units = l.quantity * sign if posted else 0
+            l.ledger_cost = l.quantity * l.unit_cost * sign if posted else 0
+            l.ledger_cash_allocation = l.company_currency_id.round(l.cash_amount * l.recovery_id.exchange_rate) * sign if posted else 0
+
+
+class RecoveryEventExtended(models.Model):
+    _inherit = 'gt.fba.recovery.event'
+    recovery_id = fields.Many2one(required=False)
+    reason = fields.Text()
+    previous_values = fields.Json()
+    result_values = fields.Json()
