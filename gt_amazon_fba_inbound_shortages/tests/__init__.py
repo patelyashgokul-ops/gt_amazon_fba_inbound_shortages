@@ -12,3 +12,4 @@ from . import test_claims
 from . import test_claim_concurrency
 from . import test_claim_ui
 from . import test_recovery
+from . import test_recovery_concurrency
