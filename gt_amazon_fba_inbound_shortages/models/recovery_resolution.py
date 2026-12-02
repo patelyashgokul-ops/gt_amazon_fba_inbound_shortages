@@ -375,3 +375,49 @@ class RecoveryReporting(models.Model):
         if any(a.split(':')[0] == 'amount' for a in aggregates) and len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
             raise UserError(_('Do not aggregate different original currencies.'))
         return super()._read_group(domain, groupby, aggregates, **kwargs)
+
+class RecoveryNavigation(models.Model):
+    _inherit = 'gt.fba.recovery'
+
+    def _source_action(self, model, ids):
+        self.ensure_one()
+        self._allowed_company()
+        return {'type': 'ir.actions.act_window', 'res_model': model, 'view_mode': 'list,form', 'domain': [('id', 'in', ids)]}
+
+    def action_source_claim(self):
+        return self._source_action('gt.fba.claim', self.claim_id.ids)
+
+    def action_source_shipment(self):
+        return self._source_action('gt.fba.shipment', self.shipment_id.ids)
+
+    def action_source_evidence(self):
+        return self._source_action('gt.fba.evidence', self.evidence_ids.ids)
+
+    def action_source_receipts(self):
+        return self._source_action('gt.fba.import.batch', (self.line_ids.receipt_id | self.line_ids.original_line_id.receipt_id).ids)
+
+    def action_reversal_history(self):
+        return self._source_action('gt.fba.recovery', self.reversal_ids.ids)
+
+
+class ClaimCurrencyGuard(models.Model):
+    _inherit = 'gt.fba.claim'
+
+    def _read_group(self, domain, groupby=(), aggregates=(), **kwargs):
+        if any(self._fields.get(a.split(':')[0]) and self._fields[a.split(':')[0]].type == 'monetary' for a in aggregates):
+            if len(super()._read_group(domain, ['company_id'], ['__count'])) > 1:
+                raise UserError(_('Select one company currency for financial analysis.'))
+        return super()._read_group(domain, groupby, aggregates, **kwargs)
+
+
+class AllocationCurrencyGuard(models.Model):
+    _inherit = 'gt.fba.recovery.line'
+
+    def _read_group(self, domain, groupby=(), aggregates=(), **kwargs):
+        if any(a.split(':')[0] in ('ledger_cost', 'ledger_cash_allocation') for a in aggregates):
+            if len(super()._read_group(domain, ['company_id'], ['__count'])) > 1:
+                raise UserError(_('Select one company currency for SKU monetary analysis.'))
+        if any(a.split(':')[0] == 'cash_amount' for a in aggregates):
+            if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
+                raise UserError(_('Select one original transaction currency.'))
+        return super()._read_group(domain, groupby, aggregates, **kwargs)
