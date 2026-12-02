@@ -94,6 +94,7 @@ class TestClaims(FbaCase):
         self.assertEqual((c.original_shortage, c.proposed_qty, c.exposure), (2, 2, 10))
         self.assertEqual(c.line_ids.identity, c.reconciliation_id.shortage_line_ids.canonical_identity)
         self.assertEqual(c.review_id, c.reconciliation_id.review_id)
+        self.assertEqual(self.s.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_prepare_claim()['res_id'],c.id)
         self.assert_blocked(AccessError, lambda: self.menv['gt.fba.claim'].create({'shipment_id': self.s.id}))
 
     def test_T02_T03_T04_creation_guards(self):
@@ -288,6 +289,11 @@ class TestClaims(FbaCase):
         extra=self.evidence(c,filename='ownership.txt'); extra.action_verify_evidence()
         c.line_ids.write({'approved_qty':2}); c.action_submit_for_review(); c.action_approve_claim()
         self.assertEqual(len(c.revision_id.evidence_ids.filtered(lambda e:e.filename=='ownership.txt')),2)
+        c.action_export_claim_package()
+        with zipfile.ZipFile(io.BytesIO(bytes(c.export_ids.filtered(lambda e:e.export_type=='zip' and e.status=='success').attachment_id.raw))) as archive:
+            names=archive.namelist()
+            self.assertEqual(len(names),len(set(n.casefold() for n in names)))
+            self.assertEqual(len([n for n in names if n.endswith('_ownership.txt')]),2)
 
     def test_T89_T91_T98_submission_correction_cancellation(self):
         c=self.prepare(); self.assert_blocked(UserError,lambda:c._record_submission('000007',fields.Date.today(),'Synthetic'))
@@ -310,12 +316,17 @@ class TestClaims(FbaCase):
         e=self.evidence(c,'correspondence'); e.action_verify_evidence()
         w.write({'operation':'response','external_status':'approved','evidence_id':e.id,'reason':'SYNTHETIC verified external response, no cash receipt.'})
         w.action_execute(); self.assertEqual(c.external_status,'approved'); self.assertNotEqual(c.state,'resolved')
+        w.write({'external_status':'rejected','reason':'SYNTHETIC Amazon-reported rejection; no duplicate claim or recovery.'})
+        w.action_execute();self.assertEqual(c.external_status,'rejected')
+        self.assertEqual(self.s.action_prepare_claim()['res_id'],c.id);self.assertEqual(len(self.s.claim_ids),1)
 
     def test_T99_T113_security_direct_orm_and_companies(self):
         c=self.prepare(); e=self.evidence(c)
         for user in (self.operator,self.auditor):
             self.assert_blocked(AccessError,lambda user=user:c.with_user(user).with_context(allowed_company_ids=[self.company.id]).write({'state':'approved'}))
             self.assert_blocked(AccessError,lambda user=user:e.with_user(user).with_context(allowed_company_ids=[self.company.id]).write({'status':'verified'}))
+        self.assert_blocked(AccessError,lambda:c.line_ids.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).write({'approved_qty':1}))
+        self.assert_blocked(AccessError,lambda:self.menv['gt.fba.evidence'].with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).create({}))
         self.assert_blocked(AccessError,lambda:e.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_verify_evidence())
         self.assert_blocked(AccessError,lambda:self.menv['gt.fba.claim.revision'].with_context(default_status='submitted',approved=True).create({'claim_id':c.id}))
         self.assert_blocked(AccessError,lambda:c.event_ids.write({'summary':'forged'}))
@@ -360,8 +371,14 @@ class TestClaims(FbaCase):
     def test_T36_T80_upload_package_limits(self):
         c=self.prepare(); self.account.evidence_max_mb=1
         self.assert_blocked(ValidationError,lambda:self.evidence(c,upload=base64.b64encode(b'X'*(1024*1024+1))))
-        self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
+        self.configure(c); self.complete(c)
+        for i in range(2):
+            self.evidence(c,'additional',filename='large%s.txt'%i,upload=base64.b64encode(b'SYNTHETIC TEST ONLY\n'+b'X'*600000)).action_verify_evidence()
+        c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
         self.account.package_max_files=4
+        self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
+        self.assertFalse(c.export_ids.filtered(lambda e:e.status=='success'))
+        self.account.write({'package_max_files':200,'package_max_mb':1})
         self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
         self.assertFalse(c.export_ids.filtered(lambda e:e.status=='success'))
         self.assert_blocked(ValidationError,lambda:self.account.write({'package_max_mb':101}))
@@ -460,6 +477,10 @@ class TestClaims(FbaCase):
         c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
         self.assertNotIn(private,c.revision_id.evidence_ids)
         self.assertNotIn(private.id,[e['id'] for e in c.revision_id.snapshot['evidence']])
+        c.action_export_claim_package()
+        with zipfile.ZipFile(io.BytesIO(bytes(c.export_ids.filtered(lambda e:e.export_type=='zip' and e.status=='success').attachment_id.raw))) as archive:
+            manifest=json.loads(archive.read(c.name+'/08_Evidence_Manifest.json'))
+            self.assertNotIn(private.id,[e['id'] for e in manifest['evidence']])
 
     def test_T72_frozen_report_and_malicious_text_escaping(self):
         c=self.prepare();self.configure(c);self.complete(c)
@@ -552,6 +573,30 @@ class TestClaimDemo(TestReconciliationDemo):
         c=self.menv['gt.fba.claim'].browse(self.s.action_prepare_claim()['res_id'])
         self.assertEqual(c.line_ids.mapped('merchant_sku'),['SKU-001'])
         self.assertEqual(c.proposed_qty,10)
+
+    def full_claim(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        for line in c.line_ids:line.write({'approved_qty':line.proposed_qty})
+        c.action_submit_for_review();c.action_approve_claim()
+        return c
+
+    def test_demo_E_stale_30_to_20_before_submission(self):
+        c=self.full_claim();old=c.revision_id
+        r=self.scenario([195,140,145],date='2026-11-02 12:00:00')
+        self.assertTrue(c.stale);self.assertEqual(old.status,'withdrawn')
+        self.assertEqual(old.approved_qty,30);self.assertEqual(old.cost_basis,230)
+        self.review(r);c.action_refresh_claim_from_reconciliation()
+        self.assertEqual(sum(c.line_ids.mapped('applicable_shortage')),20)
+        self.assertEqual(c.original_shortage,30);self.assertEqual(c.approved_qty,0)
+
+    def test_demo_F_submitted_baseline_30_to_20(self):
+        c=self.full_claim();c._record_submission('000DEMO-CASE',fields.Date.today(),'SYNTHETIC manually recorded demonstration submission.')
+        old=c.submitted_revision_id
+        self.scenario([195,140,145],date='2026-11-02 12:00:00')
+        self.assertEqual(old.approved_qty,30);self.assertEqual(c.case_id,'000DEMO-CASE')
+        self.assertTrue(c.material_changes);self.assertEqual(len(self.s.claim_ids),1)
+        self.assertEqual(sum(l['shortage'] for l in c.recovery_contract()['current_lines']),20)
+        self.assertEqual(c.recovery_contract()['submitted_snapshot'],old.snapshot)
 
 
 # Reuse helpers without discovering the parent suite again for demo fixtures.

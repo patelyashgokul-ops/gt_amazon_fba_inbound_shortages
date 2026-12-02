@@ -319,7 +319,8 @@ class TestReconciliation(FbaCase):
         self.assertEqual(b.attachment_id,attachment);self.assertEqual(b.raw_checksum,checksum);b._source()
         self.assertEqual(stock,{m:self.env[m].search([]).read(['id','quantity']) for m in stock})
         if accounts is not None:self.assertEqual(accounts,self.env['account.move'].search_count([]))
-        for model in ('gt.fba.claim','gt.fba.recovery'):self.assertNotIn(model,self.env)
+        self.assertFalse(self.env['gt.fba.claim'].search([('shipment_id','=',self.s.id)]))
+        self.assertNotIn('gt.fba.recovery',self.env)
 
     def test_T79_current_report_default(self):
         a=self.apply();b=self.apply(qty=9,asof='2026-11-02 12:00:00')

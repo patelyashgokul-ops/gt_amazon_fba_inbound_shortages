@@ -384,4 +384,5 @@ class TestReceipts(FbaCase):
         before={m:self.env[m].search_count([]) for m in ('account.move',) if m in self.env}
         self.batch().action_apply()
         self.assertEqual(before,{m:self.env[m].search_count([]) for m in before})
-        self.assertNotIn('gt.fba.claim',self.env)
+        # Phase 4 adds the model; importing receipts must still never create a claim.
+        self.assertFalse(self.env['gt.fba.claim'].search([('shipment_id','=',self.s.id)]))
