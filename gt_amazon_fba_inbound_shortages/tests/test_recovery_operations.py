@@ -1,0 +1,109 @@
+"""Synthetic Phase 5 source review, resolution, reporting and security."""
+from odoo import Command, fields
+from odoo.tests import tagged
+from odoo.exceptions import AccessError, UserError, ValidationError
+from .test_recovery import TestRecovery
+from .common import FbaCase
+
+
+@tagged('post_install', '-at_install', 'fba_phase5_extended')
+class TestRecoveryOperations(FbaCase):
+    setUp = TestRecovery.setUp
+    batch = TestRecovery.batch
+    row = TestRecovery.row
+    status = TestRecovery.status
+    review = TestRecovery.review
+    prepare = TestRecovery.prepare
+    policy = TestRecovery.policy
+    configure = TestRecovery.configure
+    evidence = TestRecovery.evidence
+    complete = TestRecovery.complete
+    approved = TestRecovery.approved
+    submitted = TestRecovery.submitted
+    recovery = TestRecovery.recovery
+    post = TestRecovery.post
+    assert_blocked = TestRecovery.assert_blocked
+
+    # Avoid transplanting a super()-using fixture method.
+    def setUp(self):
+        super().setUp()
+        self.s, self.dispatch, self.carton, self.content = self.ready()
+        self.s.action_freeze_dispatch()
+        self.profile = self.menv['gt.fba.import.profile'].create({'name': 'SYNTHETIC Phase 5 operations', 'company_id': self.company.id})
+
+    def decision(self, c, operation, **extra):
+        vals = {'company_id': c.company_id.id, 'claim_id': c.id, 'operation': operation,
+            'reason': 'SYNTHETIC documented internal manager decision; source reviewed.',
+            'evidence_ids': [Command.set(c.evidence_ids.ids)]}
+        vals.update(extra)
+        return self.menv['gt.fba.resolution.wizard'].create(vals)
+
+    def test_receipt_candidate_repeated_cumulative_and_correction(self):
+        c = self.submitted()
+        baseline = c.submitted_revision_id.snapshot
+        self.batch(qty=9, asof='2026-11-02 12:00:00').action_apply()
+        review = c.recovery_review_ids
+        self.assertEqual((len(review), review.candidate_units, review.state), (1, 1, 'open'))
+        self.assertEqual(c.total_recovered_units, 0)
+        self.decision(c, 'conflict', review_id=review.id, allocation_authorized=True).action_execute()
+        r = self.recovery(c, kind='found', amount=0)
+        r.line_ids.write({'receipt_id': review.receipt_id.id, 'review_id': review.id})
+        self.post(r)
+        self.assertEqual(c.total_recovered_units, 1)
+        self.batch(qty=9, asof='2026-11-03 12:00:00').action_apply()
+        self.assertEqual(len(c.recovery_review_ids), 1)
+        corrected = self.batch(qty=8, asof='2026-11-04 12:00:00')
+        corrected.write({'review_reason': 'SYNTHETIC Amazon cumulative correction'})
+        corrected.action_manager_apply()
+        self.assertEqual(c.pending_conflict_count, 1)
+        self.assertEqual(c.total_recovered_units, 1)
+        self.assertEqual(c.submitted_revision_id.snapshot, baseline)
+
+    def test_receipt_cash_overlap_blocks_closure(self):
+        c = self.submitted()
+        self.post(self.recovery(c))
+        self.batch(qty=9, asof='2026-11-02 12:00:00').action_apply()
+        self.assertEqual(c.recovery_review_ids.kind, 'overlap')
+        self.assertEqual(c.pending_conflict_count, 1)
+        self.assertEqual(c.recovery_status, 'conflict')
+        self.assert_blocked(UserError, self.decision(c, 'unrecovered').action_execute)
+        second = self.recovery(c, kind='found', amount=0, ref='SYNTHETIC-OVERLAP')
+        self.assert_blocked(UserError, second.action_submit_for_verification)
+
+    def test_full_and_administrative_resolution(self):
+        c = self.submitted()
+        self.post(self.recovery(c))
+        self.assertEqual((c.recovery_status, c.unresolved_cost, c.cash_variance), ('partial', 5, -1))
+        self.decision(c, 'unrecovered').action_execute()
+        self.assertEqual((c.recovery_resolution, c.unresolved_units, c.unit_recovery_percentage), ('unrecovered', 1, 50))
+        self.decision(c, 'reopen').action_execute()
+        self.post(self.recovery(c, ref='SYNTHETIC-FINAL'))
+        self.decision(c, 'recovered').action_execute()
+        self.assertEqual((c.recovery_resolution, c.unresolved_units, c.unit_recovery_percentage), ('recovered', 0, 100))
+
+    def test_dashboard_records_filters_and_currency_scope(self):
+        c = self.submitted()
+        self.post(self.recovery(c))
+        service = self.menv['gt.fba.dashboard']
+        data = service.dashboard_data({'company_id': c.company_id.id, 'account_id': c.account_id.id})
+        cards = {r['key']: r for r in data['cards']}
+        self.assertEqual(cards['ledger_net_cash']['value'], 4)
+        self.assertEqual(cards['effective_submitted_units']['value'], 2)
+        self.assertEqual(cards['percentage']['value'], 50)
+        action = service.dashboard_action('shipments', {'account_id': c.account_id.id})
+        self.assertEqual(self.menv[action['res_model']].search_count(action['domain']), cards['shipments']['value'])
+        self.assert_blocked(ValidationError, lambda: service.dashboard_data({'date_from': '2026-12-02', 'date_to': '2026-01-01'}))
+        self.assert_blocked(ValidationError, lambda: service.dashboard_data({'domain': []}))
+        self.assert_blocked(AccessError, lambda: service.dashboard_data({'company_id': self.other.id}))
+        empty = service.dashboard_data({'date_from': '2000-01-01', 'date_to': '2000-01-02'})
+        self.assertTrue(all(card['value'] == 0 for card in empty['cards']))
+
+    def test_review_security_and_idempotent_cron(self):
+        c = self.submitted()
+        self.batch(qty=9, asof='2026-11-02 12:00:00').action_apply()
+        c.action_review_later_receipts(); c.action_review_later_receipts()
+        self.assertEqual(len(c.recovery_review_ids), 1)
+        w = self.decision(c, 'conflict', review_id=c.recovery_review_ids.id)
+        self.assert_blocked(AccessError, lambda: w.with_user(self.operator).action_execute())
+        self.assert_blocked(AccessError, lambda: c.recovery_review_ids.write({'state': 'authorized'}))
+        self.assert_blocked(AccessError, lambda: self.menv['gt.fba.recovery.event'].create({'kind': 'forged'}))
