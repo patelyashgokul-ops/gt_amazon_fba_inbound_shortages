@@ -99,8 +99,14 @@ class Reconciliation(models.Model):
     shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
     overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
     unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
+    shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
+    overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
+    unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
+    shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
+    overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
+    unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
     review_ids = fields.One2many('gt.fba.investigation.review', 'reconciliation_id')
-    review_id = fields.Many2one('gt.fba.investigation.review', ondelete='restrict')
+    review_id = fields.Many2one('gt.fba.investigation.review', string='Latest manager decision', ondelete='restrict')
     review_age = fields.Integer(compute='_age')
 
     dispatched_units = fields.Integer(readonly=True)
@@ -265,7 +271,7 @@ class ReconciliationLine(models.Model):
     marketplace_identifier = fields.Char(related='reconciliation_id.marketplace_identifier', store=True)
     currency_id = fields.Many2one(related='reconciliation_id.currency_id', store=True)
     state = fields.Selection(related='reconciliation_id.state', store=True)
-    investigation_classification = fields.Selection(related='reconciliation_id.classification', store=True)
+    investigation_classification = fields.Selection(related='reconciliation_id.classification', string='Investigation classification', store=True)
     report_asof = fields.Datetime(related='reconciliation_id.report_asof', store=True)
     user_id = fields.Many2one(related='reconciliation_id.user_id', store=True)
     shipment_line_id = fields.Many2one('gt.fba.shipment.line', check_company=True, ondelete='restrict')
@@ -283,7 +289,7 @@ class ReconciliationLine(models.Model):
     explicit_zero = fields.Boolean()
     unexpected = fields.Boolean()
     unreported = fields.Boolean()
-    unit_cost = fields.Monetary(digits='Product Price')
+    unit_cost = fields.Float(digits='Product Price')
     cost_verified = fields.Boolean()
     cost_source = fields.Char()
     cost_capture_date = fields.Char()
@@ -465,7 +471,7 @@ class ReconciliationShipment(models.Model):
             value.update(company_id=self.company_id.id, canonical_identity=identity,
                 shipment_line_id=row['shipment_line_id'], merchant_sku=f['merchant_sku'] if f else row['merchant_sku'],
                 fnsku=f['fnsku'] if f else row['fnsku'], asin=f.get('asin') if f else batch.line_ids.filtered(lambda l: l.canonical_identity == identity)[:1].asin,
-                product_id=row['product_id'], description=source_line.description if source_line and 'description' in source_line._fields else (source_line.product_id.display_name if source_line else batch.line_ids.filtered(lambda l: l.canonical_identity == identity)[:1].product_id.display_name),
+                product_id=row['product_id'], description=f.get('product_description', f['merchant_sku']) if f else row['merchant_sku'],
                 cost_source=f.get('cost_source') if f else False, cost_capture_date=f.get('cost_capture_date') if f else False,
                 coverage_status='reported' if row['received_qty'] is not None else 'unreported',
                 receipt_line_ids=[Command.set(row['source_line_ids'])],

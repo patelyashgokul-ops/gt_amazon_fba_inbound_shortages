@@ -531,6 +531,7 @@ class ShipmentLine(models.Model):
         self.ensure_one()
         return {'line_id': self.id, 'mapping_id': self.mapping_id.id, 'product_id': self.product_id.id,
                 'merchant_sku': self.merchant_sku, 'fnsku': self.fnsku, 'asin': self.asin,
+                'product_description': self.product_id.display_name,
                 'actual_qty': self.actual_qty, 'planned_qty': self.planned_qty if self.planned_provided else None,
                 'uom_id': self.uom_id.id, 'unit_cost': self.frozen_unit_cost, 'cost_source': self.cost_source,
                 'cost_capture_date': str(self.cost_capture_date), 'cost_review_note': self.cost_review_note,
