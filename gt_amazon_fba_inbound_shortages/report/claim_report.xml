@@ -55,10 +55,13 @@
               </tr>
             </tbody></table>
             <p style="text-align:right"><strong>Approved units: <span t-out="int(o.approved_qty)"/> · Estimated claim cost basis: <span t-field="o.cost_basis"/></strong></p>
+            <t t-foreach="[s['evidence'][:5]] + [s['evidence'][i:i+8] for i in range(5, len(s['evidence']), 8)]" t-as="chunk">
+            <div t-att-style="'page-break-before:always' if chunk_index else ''">
             <h2>Verified evidence authorized for external submission</h2>
             <table><thead><tr><th>Evidence reference</th><th>Category</th><th style="width:28%">Document title</th><th>Document date</th><th>Issuer</th><th>Review status</th></tr></thead><tbody>
-              <tr t-foreach="s['evidence']" t-as="e"><td t-out="e['reference']"/><td t-out="e.get('category_label', e['category'])"/><td t-out="e['title']"/><td t-out="e['document_date']"/><td t-out="e['issuer']"/><td t-out="e['status']"/></tr>
+              <tr t-foreach="chunk" t-as="e"><td t-out="e['reference']"/><td t-out="e.get('category_label', e['category'])"/><td t-out="e['title']"/><td t-out="e['document_date']"/><td t-out="e['issuer']"/><td t-out="e['status']"/></tr>
             </tbody></table>
+            </div></t>
             <h2>Investigation and internal approval</h2>
             <p class="note" t-out="s['investigation']"/>
             <p>Policy: <span t-out="s['policy']['name']"/> · Revision <span t-out="s['policy']['revision']"/></p>

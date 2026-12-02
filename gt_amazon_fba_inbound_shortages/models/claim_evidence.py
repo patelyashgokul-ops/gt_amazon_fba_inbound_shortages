@@ -123,9 +123,11 @@ class Evidence(models.Model):
     def _frozen(self):
         return bool(self.env['gt.fba.claim.revision'].search_count([('evidence_ids', 'in', self.ids)]))
 
-    @api.constrains('claim_id', 'line_ids', 'carton_ids', 'supersedes_id', 'attachment_id')
+    @api.constrains('claim_id', 'line_ids', 'carton_ids', 'supersedes_id', 'attachment_id', 'title', 'issuer')
     def _validate_scope(self):
         for e in self:
+            if len(e.title or '') > 240 or len(e.issuer or '') > 120:
+                raise ValidationError(_('Use a document title up to 240 characters and issuer up to 120 characters; retain full detail in source notes.'))
             if any(l.claim_id != e.claim_id for l in e.line_ids) or any(c.shipment_id != e.shipment_id for c in e.carton_ids):
                 raise ValidationError(_('Evidence scope must belong to the same claim and shipment.'))
             if e.supersedes_id and e.supersedes_id.claim_id != e.claim_id:
