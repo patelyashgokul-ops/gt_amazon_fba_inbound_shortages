@@ -184,3 +184,18 @@ class ClaimReport(models.AbstractModel):
                 raise UserError(_('Revision fingerprint mismatch.'))
         return {'doc_ids': revisions.ids, 'doc_model': 'gt.fba.claim.revision', 'docs': revisions,
             'generated_at': fields.Datetime.now(), 'disclaimer': DISCLAIMER}
+
+
+class ClaimReportLayout(models.Model):
+    _inherit = 'ir.actions.report'
+
+    def _prepare_html(self, html, report_model=False):
+        if report_model == 'gt.fba.claim.revision':
+            return super(ClaimReportLayout, self.with_context(fba_claim_layout=True))._prepare_html(html, report_model)
+        return super()._prepare_html(html, report_model)
+
+    def _get_layout(self):
+        # Presentation only; all authorization remains in the report values service.
+        if self.env.context.get('fba_claim_layout'):
+            return self.env.ref('gt_amazon_fba_inbound_shortages.claim_minimal_layout')
+        return super()._get_layout()
