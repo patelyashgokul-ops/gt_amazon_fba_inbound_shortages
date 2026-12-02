@@ -172,3 +172,26 @@ class AllocationWizard(models.TransientModel):
                 c._put({'recovery_resolution': 'review'})
             c._recovery_audit('cash_allocation_correction' if original else 'cash_allocated', self.reason, p)
         return {'type': 'ir.actions.act_window_close'}
+
+class RecoveryAccountWorkflow(models.Model):
+    _inherit = 'gt.fba.account'
+    recovery_allow_self_approval = fields.Boolean(default=True, string='Manager may verify own recovery preparation')
+
+
+class RecoveryReviewSeparation(models.Model):
+    _inherit = 'gt.fba.recovery'
+
+    def action_verify_recovery(self):
+        manager(self.env)
+        self._lock()
+        if any(r.create_uid == self.env.user and not r.account_id.recovery_allow_self_approval for r in self):
+            raise UserError(_('Seller workflow requires a different manager to verify this preparation.'))
+        return super().action_verify_recovery()
+
+    @api.depends('state', 'company_amount', 'line_ids.quantity', 'line_ids.cash_amount', 'exchange_rate', 'claim_id.cash_allocation_ids')
+    def _cash_ledger(self):
+        super()._cash_ledger()
+        for r in self:
+            if r.recovery_type == 'cash' and r.state in ('posted', 'fully_reversed'):
+                r.ledger_unallocated_cash -= sum(r.company_currency_id.round(a.cash_amount * r.exchange_rate) * (-1 if a.original_id else 1)
+                    for a in r.claim_id.cash_allocation_ids if a.payment_id == r)

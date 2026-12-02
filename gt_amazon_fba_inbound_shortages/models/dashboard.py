@@ -88,8 +88,10 @@ class Dashboard(models.AbstractModel):
             data = model._read_group(domain, [], [n + ':sum' for n in names])
             return dict(zip(names, data[0] if data else [0] * len(names)))
         q = sums(Q, rec, ['dispatched_units', 'received_units', 'shortage_units', 'known_exposure'])
+        frozen_dispatch = sums(self.env['gt.fba.shipment.line'], [('shipment_id', 'in', S.search(shipments + [('state', '=', 'frozen')]).ids)], ['actual_qty'])['actual_qty']
+        cards.append({'key': 'all_dispatched', 'label': 'Total frozen dispatched units', 'value': frozen_dispatch, 'model': S._name, 'domain': shipments + [('state', '=', 'frozen')]})
         c = sums(C, claims, ['effective_submitted_units', 'inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'total_recovered_units', 'unresolved_units', 'unresolved_cost'])
-        for key, label in [('dispatched_units', 'Dispatched units with receipt reconciliation'), ('received_units', 'Known received units'), ('shortage_units', 'Current known shortage units'), ('known_exposure', 'Provisional known shortage exposure')]:
+        for key, label in [('dispatched_units', 'Dispatched units in reconciled shipments'), ('received_units', 'Known received units'), ('shortage_units', 'Current known shortage units'), ('known_exposure', 'Provisional known shortage exposure')]:
             cards.append({'key': key, 'label': label, 'value': q[key], 'model': Q._name, 'domain': rec, 'money': key == 'known_exposure'})
         for key, label in [('effective_submitted_units', 'Submitted units'), ('total_recovered_units', 'Net recovered units'), ('unresolved_units', 'Unresolved submitted units'), ('unresolved_cost', 'Unresolved units at frozen cost'), ('inventory_found_units', 'Inventory found units'), ('inventory_replacement_units', 'Replacement units'), ('cash_reimbursed_units', 'Cash-reimbursed units')]:
             cards.append({'key': key, 'label': label, 'value': c[key], 'model': C._name, 'domain': claims, 'money': key == 'unresolved_cost'})
@@ -133,4 +135,5 @@ class Dashboard(models.AbstractModel):
         if not card:
             raise ValidationError(_('Unknown dashboard metric.'))
         return {'type': 'ir.actions.act_window', 'name': card['label'], 'res_model': card['model'], 'view_mode': 'list,form', 'domain': card['domain'],
-            'context': {'allowed_company_ids': [data['company_id']]}}
+            'context': {'allowed_company_ids': [data['company_id']]}}
+
