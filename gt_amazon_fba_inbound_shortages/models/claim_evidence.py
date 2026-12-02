@@ -216,7 +216,7 @@ class Checklist(models.Model):
 
     def action_verify_requirement(self):
         manager(self.env)
-        self.claim_id._editable()
+        self._editable_requirement()
         self._scope()
         for r in self:
             if not r.evidence_ids or any(e.status != 'verified' for e in r.evidence_ids):
@@ -224,6 +224,17 @@ class Checklist(models.Model):
             r.evidence_ids._verify_integrity()
             r._update({'status': 'verified', 'reviewed_by': self.env.uid,
                 'review_reference': 'Manager confirms category, authenticity review and this exact requirement scope.'})
+
+    def _editable_requirement(self):
+        for r in self:
+            c = r.claim_id
+            c._lock()
+            if c.submitted_revision_id and c.state == 'additional':
+                frozen_ids = {item['id'] for rev in c.revision_ids for item in rev.snapshot.get('checklist', [])}
+                if r.id in frozen_ids:
+                    raise AccessError(_('Submitted requirement history cannot be changed. Review the new supplemental requirement.'))
+            else:
+                c._editable()
 
     def _validate_satisfaction(self):
         self._scope()

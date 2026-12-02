@@ -362,7 +362,7 @@ class TestClaimDemo(TestReconciliationDemo):
 
 # Reuse helpers without discovering the parent suite again for demo fixtures.
 for _name in list(TestReconciliationDemo.__dict__):
-    if _name.startswith('test_'):
+    if _name.startswith('test_') and callable(getattr(TestReconciliationDemo, _name)):
         setattr(TestClaimDemo, _name, None)
 for _name in ('policy','configure','evidence','complete','fail'):
     setattr(TestClaimDemo, _name, getattr(TestClaims, _name))
