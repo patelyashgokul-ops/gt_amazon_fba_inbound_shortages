@@ -1,4 +1,4 @@
-"""Authorized single-company operational dashboard, no evidence payloads."""
+﻿"""Authorized single-company operational dashboard, no evidence payloads."""
 from collections import defaultdict
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
@@ -97,31 +97,31 @@ class Dashboard(models.AbstractModel):
             cards.append({'key': key, 'label': label, 'value': c[key], 'model': C._name, 'domain': claims, 'money': key == 'unresolved_cost'})
         cash_domain = recoveries + [('state', 'in', ['posted', 'fully_reversed'])]
         cash = sums(R, cash_domain, ['ledger_net_cash', 'ledger_unallocated_cash'])
-        for key, label in [('ledger_net_cash', 'Actual net cash · transaction dates'), ('ledger_unallocated_cash', 'Unallocated net cash · transaction dates')]:
+        for key, label in [('ledger_net_cash', 'Actual net cash Â· transaction dates'), ('ledger_unallocated_cash', 'Unallocated net cash Â· transaction dates')]:
             cards.append({'key': key, 'label': label, 'value': cash[key], 'model': R._name, 'domain': cash_domain, 'money': True})
         cards.append({'key': 'percentage', 'label': 'Weighted unit recovery %', 'value': 100 * c['total_recovered_units'] / c['effective_submitted_units'] if c['effective_submitted_units'] else 0, 'model': C._name, 'domain': claims})
         charts = []
-        charts.append({'title': 'Shipment status · current dispatch cohort', 'rows': [{'label': key, 'value': count} for key, count in Q._read_group(rec, ['classification'], ['__count'])]})
-        charts.append({'title': 'Claim pipeline · creation dates', 'rows': [{'label': key, 'value': count} for key, count in C._read_group(claims, ['state'], ['__count'])]})
-        charts.append({'title': 'Recovery breakdown · claim cohort', 'rows': [{'label': key.replace('_', ' ').title(), 'value': c[key]} for key in ('inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'unresolved_units')]})
+        charts.append({'title': 'Shipment status Â· current dispatch cohort', 'rows': [{'label': key, 'value': count} for key, count in Q._read_group(rec, ['classification'], ['__count'])]})
+        charts.append({'title': 'Claim pipeline Â· creation dates', 'rows': [{'label': key, 'value': count} for key, count in C._read_group(claims, ['state'], ['__count'])]})
+        charts.append({'title': 'Recovery breakdown Â· claim cohort', 'rows': [{'label': key.replace('_', ' ').title(), 'value': c[key]} for key in ('inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'unresolved_units')]})
         charts.append({'title': 'Current known shortages by dispatch month (not historical as-of)', 'rows': [{'label': str(month), 'value': qty} for month, qty in Q._read_group(rec, ['dispatch_date:month'], ['shortage_units:sum'])]})
-        charts.append({'title': 'Actual cash by transaction month · gross / reversal / net', 'rows': [{'label': str(month), 'value': net, 'gross': gross, 'reversal': reversal} for month, gross, reversal, net in R._read_group(cash_domain, ['recovery_date:month'], ['ledger_gross_cash:sum', 'ledger_cash_reversal:sum', 'ledger_net_cash:sum'])]})
+        charts.append({'title': 'Actual cash by transaction month Â· gross / reversal / net', 'rows': [{'label': str(month), 'value': net, 'gross': gross, 'reversal': reversal} for month, gross, reversal, net in R._read_group(cash_domain, ['recovery_date:month'], ['ledger_gross_cash:sum', 'ledger_cash_reversal:sum', 'ledger_net_cash:sum'])]})
         for chart in charts:
             maximum = max([abs(r['value']) for r in chart['rows']] or [1]) or 1
             for row in chart['rows']:
                 row['width'] = '%s%%' % (100 * abs(row['value']) / maximum)
         tables = []
         for key, title, order in [('deadlines', 'Upcoming claim deadlines', 'deadline,id'), ('evidence', 'Pending evidence', 'missing_count desc,id'), ('awaiting', 'Pending Amazon responses', 'submission_date,id'), ('conflicts', 'Recovery conflicts', 'id desc'), ('shortages', 'Highest known shortage exposure', 'known_exposure desc,id')]:
-            _, model, domain = specs[key]
+            metric_label, model, domain = specs[key]
             records = model.search(domain, order=order, limit=10)
             rows = []
             for r in records:
                 if model == C:
-                    detail = '%s · %s missing · %s · %s' % (r.deadline or 'Unknown deadline', r.missing_count, r.case_id or 'No case reference', r.user_id.name)
+                    detail = '%s Â· %s missing Â· %s Â· %s' % (r.deadline or 'Unknown deadline', r.missing_count, r.case_id or 'No case reference', r.user_id.name)
                 elif model == Q:
-                    detail = '%s units · %s %s · %s' % (r.shortage_units, r.known_exposure, company.currency_id.name, r.user_id.name or '')
+                    detail = '%s units Â· %s %s Â· %s' % (r.shortage_units, r.known_exposure, company.currency_id.name, r.user_id.name or '')
                 else:
-                    detail = '%s · %s · overlap %s' % (r.identity, r.kind, r.overlap_units)
+                    detail = '%s Â· %s Â· overlap %s' % (r.identity, r.kind, r.overlap_units)
                 rows.append({'id': r.id, 'name': r.display_name, 'detail': detail})
             tables.append({'key': key, 'title': title, 'model': model._name, 'rows': rows})
         return {'company': company.name, 'currency': company.currency_id.name, 'company_id': company.id, 'cards': cards, 'charts': charts, 'tables': tables,
@@ -136,4 +136,5 @@ class Dashboard(models.AbstractModel):
             raise ValidationError(_('Unknown dashboard metric.'))
         return {'type': 'ir.actions.act_window', 'name': card['label'], 'res_model': card['model'], 'view_mode': 'list,form', 'domain': card['domain'],
             'context': {'allowed_company_ids': [data['company_id']]}}
+
 

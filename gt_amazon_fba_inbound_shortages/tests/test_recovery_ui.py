@@ -41,3 +41,37 @@ class TestRecoveryUI(FbaCase, HttpCase):
 
     def test_dashboard_auditor(self):
         self.dashboard(self.auditor)
+    def test_recovery_form_posting_manager(self):
+        # Reuse the existing real stock/receipt/claim fixture helpers in this HttpCase.
+        helper = TestRecoveryOperations
+        self.s, self.dispatch, self.carton, self.content = self.ready()
+        self.s.action_freeze_dispatch()
+        self.profile = self.menv['gt.fba.import.profile'].create({'name': 'SYNTHETIC recovery browser', 'company_id': self.company.id})
+        c = self.submitted()
+        r = self.recovery(c)
+        action = self.env['ir.actions.act_window'].create({'name': 'SYNTHETIC recovery browser', 'res_model': r._name, 'res_id': r.id, 'view_mode': 'form'})
+        code = r'''(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<240;i++){
+            const err=document.querySelector('.o_error_dialog');if(err)throw new Error(err.innerText);
+            const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Recovery workflow timeout: '+document.body.innerText.slice(-3500));};
+          const visible=name=>Array.from(document.querySelectorAll('button[name="'+name+'"]')).find(e=>e.offsetParent!==null);
+          (await wait(()=>visible('action_submit_for_verification'))).click();
+          (await wait(()=>visible('action_verify_recovery'))).click();
+          (await wait(()=>visible('action_post_recovery'))).click();
+          await wait(()=>visible('action_reverse_recovery'));
+          console.log('test successful');
+        })();'''
+        original = ChromeBrowser._wait_code_ok
+        def capture(browser, *args, **kwargs):
+            result = original(browser, *args, **kwargs)
+            browser.take_screenshot(prefix='phase5_recovery_posted_').result(timeout=10)
+            return result
+        with patch.object(ChromeBrowser, '_wait_code_ok', capture):
+            self.browser_js('/odoo/action-%s' % action.id, code, login=self.manager.login, timeout=130)
+        r.invalidate_recordset()
+        self.assertEqual(r.state, 'posted')
+
+
+for _helper in ('batch','row','status','review','prepare','policy','configure','evidence','complete','approved','submitted','recovery'):
+    setattr(TestRecoveryUI, _helper, getattr(TestRecoveryOperations, _helper))
