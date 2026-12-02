@@ -91,8 +91,9 @@ class ClaimPackage(models.Model):
         if existing:
             return existing.action_download()
         evidence = revision.evidence_ids
-        if len(evidence) > 200 or sum(evidence.mapped('file_size')) > 100 * 1024 * 1024:
-            raise UserError(_('Package exceeds 200 documents or 100 MB. Review the submission scope; files will not be silently omitted.'))
+        maximum = self.account_id.package_max_mb * 1024 * 1024
+        if len(evidence) > self.account_id.package_max_files or sum(evidence.mapped('file_size')) > maximum:
+            raise UserError(_('Package exceeds the configured document count or uncompressed size limit. Review the seller account limits and submission scope; files will not be silently omitted.'))
         s = revision.snapshot
         root = safe_name(self.name) + '/'
         entries = {'00_Claim_Summary.pdf': self._pdf(revision)}
@@ -130,15 +131,15 @@ class ClaimPackage(models.Model):
             'Internal verification does not establish Amazon acceptance. There is no reimbursement guarantee.\n'
             'Original evidence bytes are preserved. CSV summaries are application-generated diagnostic documents.\n').encode('utf-8')
         entries['09_SHA256SUMS.txt'] = ''.join('%s  %s\n' % (digest(raw), path) for path, raw in sorted(entries.items())).encode()
-        if sum(map(len, entries.values())) > 100 * 1024 * 1024:
-            raise UserError(_('Total uncompressed package exceeds 100 MB including generated summaries.'))
+        if sum(map(len, entries.values())) > maximum:
+            raise UserError(_('Total uncompressed package exceeds the configured limit including generated summaries.'))
         output = io.BytesIO()
         with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
             for path, raw in entries.items():
                 archive.writestr(root + path, raw)
         raw = output.getvalue()
-        if len(raw) > 100 * 1024 * 1024:
-            raise UserError(_('Generated archive exceeds the 100 MB package limit.'))
+        if len(raw) > maximum:
+            raise UserError(_('Generated archive exceeds the configured package size limit.'))
         export = self._stored_export(revision, 'zip', raw, safe_name('%s_%s_R%02d.zip' % (self.name, self.amazon_shipment_id, revision.number)))
         return export.action_download()
 

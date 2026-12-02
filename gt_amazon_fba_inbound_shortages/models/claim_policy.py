@@ -174,3 +174,17 @@ class PolicyRequirement(models.Model):
     def _alternative(self):
         if any(r.alternative_allowed and not r.alternative_reference for r in self):
             raise ValidationError(_('Document the policy source permitting alternatives.'))
+
+
+class AccountClaimLimits(models.Model):
+    _inherit = 'gt.fba.account'
+
+    evidence_max_mb = fields.Integer(default=20, required=True, string='Evidence upload limit (MB)')
+    package_max_files = fields.Integer(default=200, required=True, string='Package evidence count limit')
+    package_max_mb = fields.Integer(default=100, required=True, string='Uncompressed and generated package limit (MB)')
+
+    @api.constrains('evidence_max_mb', 'package_max_files', 'package_max_mb')
+    def _claim_limits(self):
+        for a in self:
+            if not (1 <= a.evidence_max_mb <= 20 and 1 <= a.package_max_files <= 200 and 1 <= a.package_max_mb <= 100):
+                raise ValidationError(_('Deployment limits must be within 1–20 MB per file, 1–200 documents, and 1–100 MB per package.'))

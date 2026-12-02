@@ -57,7 +57,7 @@ class Evidence(models.Model):
                 raise AccessError(_('Evidence company must match its claim.'))
             try:
                 data = base64.b64decode(vals.pop('upload', b''), validate=True)
-                mime = document_type(data, vals.get('filename', ''))
+                mime = document_type(data, vals.get('filename', ''), claim.account_id.evidence_max_mb * 1024 * 1024)
             except (ValueError, TypeError, OSError) as exc:
                 raise ValidationError(str(exc)) from exc
             vals.update(name=self.env['ir.sequence'].with_company(claim.company_id).next_by_code('gt.fba.evidence'),

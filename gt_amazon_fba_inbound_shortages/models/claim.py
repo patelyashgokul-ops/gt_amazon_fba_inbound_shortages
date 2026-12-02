@@ -504,6 +504,8 @@ class Claim(models.Model):
             'submitted_by': self.env.uid, 'submitted_revision_id': self.revision_id.id,
             'submitted_export_id': export.id if export else False, 'external_status': 'open', 'state': 'submitted'})
         self._event('submission', ('Historical outside-window recording. ' if historical else '') + notes)
+        self._close_activities('deadline-')
+        self._close_activities('verify-deadline')
         self._activity('response', 'Manual submission recorded. Check the genuine Seller Central case for its response.')
 
     def _decision(self, operation, reason):
@@ -531,10 +533,14 @@ class Claim(models.Model):
         for c in claims:
             c._lock()
             if c.deadline_unknown:
+                c._close_activities('deadline-')
                 c._activity('verify-deadline', 'Deadline Unknown: verify marketplace policy and its exact date anchor.')
             elif not c.submission_date:
                 c._close_activities('verify-deadline')
                 thresholds = [int(x) for x in c.policy_id.reminder_days.split(',')]
+                desired = 'FBA:%s:deadline-%s-%s' % (c.id, c.deadline, c.days_remaining)
+                for a in c.activity_ids.filtered(lambda a: a.summary and a.summary.startswith('FBA:%s:deadline-' % c.id) and a.summary != desired):
+                    a.action_feedback(feedback='Obsolete deadline reminder; the current policy calculation or threshold supersedes it.')
                 if c.days_remaining in thresholds:
                     c._activity('deadline-%s-%s' % (c.deadline, c.days_remaining), 'Verified deadline: %s (%s days remaining).' % (c.deadline, c.days_remaining), c.deadline)
             if c.next_followup and c.next_followup <= fields.Date.today():
