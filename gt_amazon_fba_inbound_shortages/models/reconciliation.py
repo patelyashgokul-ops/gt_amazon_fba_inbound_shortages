@@ -325,3 +325,204 @@ class InvestigationReview(models.Model):
         ('ready', 'Reviewed for Claim Preparation'), ('withdrawn', 'Readiness Withdrawn')], required=True)
     reason = fields.Selection(REASONS, required=True)
     notes = fields.Text(required=True)
+
+class ReconciliationShipment(models.Model):
+    _inherit = 'gt.fba.shipment'
+
+    current_reconciliation_id = fields.Many2one('gt.fba.reconciliation', readonly=True, copy=False, ondelete='restrict')
+    latest_complete_reconciliation_id = fields.Many2one('gt.fba.reconciliation', readonly=True, copy=False, ondelete='restrict')
+    status_observation_id = fields.Many2one('gt.fba.status.observation', readonly=True, copy=False, ondelete='restrict')
+    reconciliation_ids = fields.One2many('gt.fba.reconciliation', 'shipment_id')
+    reconciliation_count = fields.Integer(compute='_reconciliation_count')
+    reconciliation_shortage = fields.Integer(related='current_reconciliation_id.shortage_units')
+    reconciliation_overage = fields.Integer(related='current_reconciliation_id.overage_units')
+    reconciliation_unreported = fields.Integer(related='current_reconciliation_id.unreported_units')
+    reconciliation_exposure = fields.Monetary(related='current_reconciliation_id.known_exposure')
+    reconciliation_coverage = fields.Float(related='current_reconciliation_id.dispatch_unit_coverage_pct')
+    reconciliation_classification = fields.Selection(related='current_reconciliation_id.classification')
+    reconciliation_date = fields.Datetime(related='current_reconciliation_id.calculated_at')
+
+    @api.depends('reconciliation_ids')
+    def _reconciliation_count(self):
+        for s in self:
+            s.reconciliation_count = len(s.reconciliation_ids)
+
+    @staticmethod
+    def _protected():
+        from .receipt import ReceiptShipment
+        return ReceiptShipment._protected() | {'current_reconciliation_id', 'latest_complete_reconciliation_id', 'status_observation_id'}
+
+    def _set_reconciliation_pointers(self, vals):
+        from .shipment import Shipment
+        return super(Shipment, self).write(vals)
+
+    def write(self, vals):
+        with self.env.cr.savepoint():
+            result = super().write(vals)
+            if 'amazon_status' in vals:
+                operator(self.env)
+                for s in self:
+                    s._observe_status(vals['amazon_status'], fields.Datetime.now(),
+                        'Internal shipment status edit; not independently verified Amazon provenance.', False)
+            return result
+
+    def _observe_status(self, status, observed_at, provenance, verified):
+        self.ensure_one()
+        operator(self.env)
+        self._lock()
+        if verified:
+            manager(self.env)
+        if status not in dict(STATUS) or not provenance or not provenance.strip() or len(provenance) > 8192:
+            raise ValidationError(_('Provide a valid status and bounded source provenance.'))
+        observed_at = fields.Datetime.to_datetime(observed_at)
+        if not observed_at or observed_at > fields.Datetime.now():
+            raise ValidationError(_('The status observation must have an actual, non-future observation timestamp.'))
+        if self.status_observation_id and observed_at < self.status_observation_id.observed_at:
+            raise ValidationError(_('An older status observation cannot replace the current status.'))
+        observation = self.env['gt.fba.status.observation']._insert(dict(company_id=self.company_id.id,
+            shipment_id=self.id, status=status, observed_at=observed_at, provenance=provenance.strip(),
+            verified=verified, observed_by=self.env.uid))
+        self._set_reconciliation_pointers({'status_observation_id': observation.id, 'amazon_status': status})
+        if self.effective_receipt_id:
+            self._calculate_reconciliation()
+        return observation
+
+    def action_verify_amazon_status(self):
+        self.ensure_one()
+        manager(self.env)
+        self._allowed_company()
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.status.wizard', 'view_mode': 'form',
+                'target': 'new', 'context': {'default_shipment_id': self.id, 'default_company_id': self.company_id.id,
+                                           'default_status': self.amazon_status}}
+
+    def _validate_frozen_basis(self):
+        self.ensure_one()
+        self._allowed_company()
+        snap = self.snapshot
+        if self.state != 'frozen' or not snap or self._digest(snap) != self.fingerprint:
+            raise ValidationError(_('A valid immutable dispatch snapshot is required.'))
+        if snap['shipment_id'] != self.id or snap['company_id'] != self.company_id.id or snap['currency'] != self.currency_id.name or self.currency_id != self.company_id.currency_id:
+            raise ValidationError(_('Frozen dispatch scope or company currency is inconsistent.'))
+        frozen = {l['line_id']: l for l in snap['lines']}
+        if len(frozen) != len(snap['lines']) or set(frozen) != set(self.line_ids.ids):
+            raise ValidationError(_('Frozen dispatch line identities are inconsistent.'))
+        for l in self.line_ids:
+            f = frozen[l.id]
+            if any(f[k] != value for k, value in [('actual_qty', l.actual_qty), ('merchant_sku', l.merchant_sku),
+                       ('fnsku', l.fnsku), ('product_id', l.product_id.id), ('unit_cost', l.frozen_unit_cost)]):
+                raise ValidationError(_('Frozen dispatch facts changed; manager investigation is required.'))
+        return frozen
+
+    def _activate_receipt(self, batch):
+        result = super()._activate_receipt(batch)
+        self._calculate_reconciliation()
+        return result
+
+    def _calculate_reconciliation(self):
+        self.ensure_one()
+        operator(self.env)
+        self._lock()
+        frozen = self._validate_frozen_basis()
+        batch = self.effective_receipt_id
+        if not batch or batch.state != 'applied' or batch.shipment_id != self or batch.company_id != self.company_id or batch.account_id != self.account_id:
+            raise UserError(_('Apply an authorized validated receipt snapshot before reconciliation.'))
+        batch.check_access('read')
+        if not batch.snapshot_version or not batch.report_asof or not batch.payload_fingerprint:
+            raise ValidationError(_('Receipt snapshot provenance is incomplete.'))
+        batch._source()  # verifies source attachment scope and checksum without reparsing
+        if any(l.validation_status != 'valid' or not l.canonical_identity or l.mapping_status not in ('exact', 'unexpected') for l in batch.line_ids):
+            raise ValidationError(_('Resolve all receipt mapping and validation conflicts first.'))
+        observation = self.status_observation_id
+        fingerprint = self._digest({'dispatch': self.fingerprint, 'receipt_id': batch.id,
+            'receipt_version': batch.snapshot_version, 'receipt_fingerprint': batch.payload_fingerprint,
+            'status_id': observation.id, 'rules': engine.RULES_VERSION, 'currency_rounding': self.currency_id.rounding})
+        existing = self.env['gt.fba.reconciliation'].search([('shipment_id', '=', self.id), ('fingerprint', '=', fingerprint)], limit=1)
+        if existing:
+            if existing != self.current_reconciliation_id or existing.state != 'current':
+                raise UserError(_('Historical inputs cannot silently reactivate a superseded result.'))
+            return existing
+        received = self.receipt_snapshot()
+        identities = set()
+        values = []
+        for row in received['rows']:
+            identity = row['identity']
+            if identity in identities:
+                raise ValidationError(_('Duplicate canonical SKU identity in receipt snapshot.'))
+            identities.add(identity)
+            f = frozen.get(row['shipment_line_id'])
+            if row['shipment_line_id'] and not f:
+                raise ValidationError(_('Receipt row refers to a different dispatch snapshot.'))
+            source_line = self.line_ids.filtered(lambda l: l.id == row['shipment_line_id'])
+            try:
+                value = engine.compare(f['actual_qty'] if f else 0, row['received_qty'],
+                    f.get('unit_cost') if f else None,
+                    bool(f and source_line.cost_approved and f.get('cost_source') and f.get('cost_capture_date')), self.currency_id.round)
+            except ValueError as exc:
+                raise ValidationError(str(exc)) from exc
+            value.update(company_id=self.company_id.id, canonical_identity=identity,
+                shipment_line_id=row['shipment_line_id'], merchant_sku=f['merchant_sku'] if f else row['merchant_sku'],
+                fnsku=f['fnsku'] if f else row['fnsku'], asin=f.get('asin') if f else batch.line_ids.filtered(lambda l: l.canonical_identity == identity)[:1].asin,
+                product_id=row['product_id'], description=source_line.description if source_line and 'description' in source_line._fields else (source_line.product_id.display_name if source_line else batch.line_ids.filtered(lambda l: l.canonical_identity == identity)[:1].product_id.display_name),
+                cost_source=f.get('cost_source') if f else False, cost_capture_date=f.get('cost_capture_date') if f else False,
+                coverage_status='reported' if row['received_qty'] is not None else 'unreported',
+                receipt_line_ids=[Command.set(row['source_line_ids'])],
+                carton_ids=[Command.set(source_line.carton_line_ids.carton_id.ids)],
+                picking_ids=[Command.set(self.source_ids.picking_id.ids)],
+                explanation='Not Reported: variance, shortage and exposure are unknown.' if row['received_qty'] is None else
+                    'Whole sellable units: variance = dispatch - received; matched = min; shortage = max(variance, 0); overage = max(-variance, 0). Exposure uses rounded frozen cost; no cross-SKU offsets.')
+            values.append(value)
+        totals = engine.totals(values, self.currency_id.round)
+        coverage = 'complete' if batch.coverage_status == 'complete' and not totals['unreported_identity_count'] else 'incomplete'
+        previous = self.current_reconciliation_id
+        version = max(self.reconciliation_ids.mapped('version'), default=0) + 1
+        status = observation.status if observation else 'unknown'
+        header = dict(totals, name='%s/REC/%s' % (self.name, version), company_id=self.company_id.id,
+            shipment_id=self.id, currency_id=self.currency_id.id, user_id=self.user_id.id,
+            dispatch_fingerprint=self.fingerprint, dispatch_snapshot=self.snapshot,
+            receipt_id=batch.id, receipt_version=batch.snapshot_version, report_asof=batch.report_asof,
+            version=version, rules_version=engine.RULES_VERSION, previous_id=previous.id, fingerprint=fingerprint,
+            calculated_at=fields.Datetime.now(), calculated_by=self.env.uid, coverage_type=batch.coverage,
+            coverage_status=coverage, status_observation_id=observation.id, amazon_status=status,
+            status_observed_at=observation.observed_at, status_provenance=observation.provenance,
+            status_verified=observation.verified, state='current',
+            classification=engine.classify(totals, coverage, status, observation.verified),
+            quantity_summary='Known observation metrics; omitted identities are unknown. Estimated inventory cost exposure is not an approved reimbursement entitlement.')
+        if previous:
+            previous._update({'state': 'superseded'})
+            previous.flush_recordset(['state'])
+        result = self.env['gt.fba.reconciliation']._insert(header)
+        self.env['gt.fba.reconciliation.line']._insert([dict(v, reconciliation_id=result.id) for v in values])
+        pointers = {'current_reconciliation_id': result.id}
+        if coverage == 'complete':
+            pointers['latest_complete_reconciliation_id'] = result.id
+        self._set_reconciliation_pointers(pointers)
+        return result
+
+    def action_reconcile_current_receipt(self):
+        with self.env.cr.savepoint():
+            result = self._calculate_reconciliation()
+            return {'type': 'ir.actions.act_window', 'res_model': result._name, 'res_id': result.id, 'view_mode': 'form'}
+
+    def action_current_reconciliation(self):
+        self.ensure_one()
+        self._allowed_company()
+        if not self.current_reconciliation_id:
+            raise UserError(_('No receipt reconciliation exists yet.'))
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.reconciliation',
+                'res_id': self.current_reconciliation_id.id, 'view_mode': 'form'}
+
+    def action_reconciliation_history(self):
+        self.ensure_one()
+        self._allowed_company()
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.reconciliation', 'view_mode': 'list,form',
+                'domain': [('shipment_id', '=', self.id)]}
+
+    def action_shortage_lines(self):
+        self.ensure_one()
+        self._allowed_company()
+        return {'type': 'ir.actions.act_window', 'res_model': 'gt.fba.reconciliation.line', 'view_mode': 'list,form',
+                'domain': [('reconciliation_id', '=', self.current_reconciliation_id.id), ('shortage_qty', '>', 0)]}
+
+    def current_investigation_ready(self):
+        self.ensure_one()
+        return self.current_reconciliation_id.investigation_contract()
