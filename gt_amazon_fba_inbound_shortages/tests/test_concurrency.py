@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
+import logging
 
 from odoo import Command, api, fields
 from odoo.exceptions import UserError
@@ -64,7 +65,7 @@ class TestRealConcurrency(TransactionCase):
                         cr.commit()
                         return ('committed',pid,retries)
                     except SerializationFailure:
-                        cr.rollback();env.reset();retries+=1
+                        cr.rollback();retries+=1
                         if retries>=3:raise
                     except (IntegrityError,UserError) as e:
                         cr.rollback()
@@ -73,6 +74,7 @@ class TestRealConcurrency(TransactionCase):
             tasks=[pool.submit(worker,op) for op in operations]
             result=[t.result(timeout=45) for t in tasks]
         self.assertNotEqual(result[0][1],result[1][1], 'Workers must use separate PostgreSQL sessions')
+        logging.getLogger(__name__).info('REAL TRANSACTION RACE %s: outcome, PostgreSQL backend PID, serialization retries = %s',self._testMethodName,result)
         return result
 
     def test_T36_concurrent_transfer_allocation(self):

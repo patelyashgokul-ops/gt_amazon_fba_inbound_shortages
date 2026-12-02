@@ -255,3 +255,60 @@ class TestPhase1(FbaCase):
         s=self.shipment();operator_s=s.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]);operator_s.write({'notes':'Operator draft note'})
         with self.assertRaises(AccessError):self.account.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).write({'notes':'Forbidden'})
         with self.assertRaises(AccessError):operator_s.action_cancel()
+
+    def test_external_review_cannot_be_forged_or_reused(self):
+        s=self.shipment();self.line(s);self.approve(s)
+        with self.assertRaises(AccessError):s.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).write({'external_review_note':'Forged'})
+        self.pack(s.line_ids);s.write({'external_reference':'CHANGED'})
+        s.action_prepare_dispatch()
+        with self.assertRaises(ValidationError):s.action_freeze_dispatch()
+        s.action_review_external();s.action_freeze_dispatch()
+
+    def test_shared_products_and_separate_fnsku(self):
+        mapping=self.make_mapping(self.product,'OTHER-SKU','OTHER-FNSKU')
+        s=self.shipment();a=self.line(s,5);b=self.line(s,5,mapping)
+        self.assertEqual(len(s.line_ids),2)
+        self.assertNotEqual(a.fnsku,b.fnsku)
+        self.make_mapping(self.product,'NO-FNSKU-1')
+        self.make_mapping(self.product,'NO-FNSKU-2')
+        stock=self.shipment('stock');self.allocate(stock,self.transfer())
+        with self.assertRaises(ValidationError):stock.action_generate_lines()
+
+    def test_all_custom_children_hidden_in_other_company(self):
+        a=self.make_account('Other hidden account',self.other,self.other_warehouse)
+        mapping=self.make_mapping(self.product,'HIDDEN',account=a)
+        s=self.shipment(account=a,warehouse_id=self.other_warehouse.id)
+        line=self.line(s,mapping=mapping);carton,content=self.pack(line)
+        for record in [a,mapping,s,line,carton,content]:
+            r=record.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id])
+            with self.assertRaises(AccessError):r.read(['company_id'])
+            self.assertFalse(r.search([('id','=',r.id)]))
+
+    def test_multiple_completed_sources_and_return_rejection(self):
+        s=self.shipment('stock');self.allocate(s,self.transfer(done=3));self.allocate(s,self.transfer(done=7));s.action_generate_lines()
+        self.assertEqual(s.dispatched_units,10);self.assertEqual(len(s.line_ids.move_line_ids),2)
+        returned=self.transfer();returned.return_id=s.picking_ids[0]
+        with self.assertRaises(ValidationError),self.cr.savepoint():self.allocate(self.shipment('stock'),returned)
+
+    def test_auditor_can_read_only_linked_stock(self):
+        p=self.transfer();unrelated=self.transfer();s=self.shipment('stock');self.allocate(s,p);s.action_generate_lines()
+        for record in [p,p.move_ids,p.move_line_ids,s.source_ids]:
+            r=record.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]);r.read(['id'])
+            with self.assertRaises(AccessError):r.check_access('write')
+        with self.assertRaises(AccessError):unrelated.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).read(['name'])
+
+    def test_cost_review_prepared_and_currency_rounding(self):
+        s=self.shipment();l=self.line(s,3);self.pack(l);s.action_prepare_dispatch()
+        l.write({'cost_review_note':'Verified invoice ALT-01 unit cost in company currency','use_alternative_cost':True,'proposed_unit_cost':1.23});l.action_approve_cost()
+        self.assertEqual(l.total_cost,self.company.currency_id.round(3*1.23))
+        s.external_review_note='Checked external provenance';s.action_review_external();s.action_freeze_dispatch()
+
+    def test_invalid_dimensions_and_units(self):
+        s=self.shipment();l=self.line(s)
+        c,_=self.pack(l)
+        for vals in [{'weight':-1},{'length':10},{'length':10,'width':-1,'height':3}]:
+            with self.assertRaises(ValidationError),self.cr.savepoint():c.write(vals)
+        c.write({'weight':1,'length':10,'width':5,'height':3})
+        p=self.env['product.product'].create({'name':'Weight product','uom_id':self.env.ref('uom.product_uom_kgm').id})
+        m=self.make_mapping(p,'NOT-SELLABLE')
+        with self.assertRaises(ValidationError),self.cr.savepoint():self.line(self.shipment(),mapping=m)
