@@ -551,7 +551,8 @@ class Claim(models.Model):
         if not 1 <= batch_size <= 500:
             raise ValidationError(_('Reminder batch must be between 1 and 500.'))
         # Earliest pending deadlines first; verification reminders remain explicit.
-        claims = self.search([('state', 'not in', ['cancelled', 'resolved'])], order='write_date, id', limit=batch_size)
+        claims = self.search([('company_id', 'in', self.env.companies.ids),
+            ('state', 'not in', ['cancelled', 'resolved'])], order='write_date, id', limit=batch_size)
         for c in claims:
             c._lock()
             if c.deadline_unknown:
