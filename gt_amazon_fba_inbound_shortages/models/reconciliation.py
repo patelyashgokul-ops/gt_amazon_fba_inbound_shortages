@@ -35,7 +35,7 @@ class Immutable(models.AbstractModel):
 
     def _read_group(self, domain, groupby=(), aggregates=(), having=(), offset=0, limit=None, order=None):
         if any(self._fields.get(a.split(':')[0]) and self._fields[a.split(':')[0]].type == 'monetary' for a in aggregates):
-            if len(self.search(domain).company_id) > 1:
+            if len(super()._read_group(domain, ['company_id'], ['__count'])) > 1:
                 raise UserError(_('Monetary analysis must be restricted to one company and its currency.'))
         return super()._read_group(domain, groupby, aggregates, having, offset, limit, order)
 
@@ -109,13 +109,13 @@ class Reconciliation(models.Model):
     review_id = fields.Many2one('gt.fba.investigation.review', string='Latest manager decision', ondelete='restrict')
     review_age = fields.Integer(compute='_age')
 
-    dispatched_units = fields.Integer(readonly=True)
-    received_units = fields.Integer(readonly=True, string='Explicitly reported received units')
-    matched_units = fields.Integer(readonly=True)
-    shortage_units = fields.Integer(readonly=True, string='Known shortage units')
-    overage_units = fields.Integer(readonly=True)
-    unexpected_units = fields.Integer(readonly=True)
-    unreported_units = fields.Integer(readonly=True)
+    dispatched_units = fields.Float(digits=(20, 0), readonly=True)
+    received_units = fields.Float(digits=(20, 0), readonly=True, string='Explicitly reported received units')
+    matched_units = fields.Float(digits=(20, 0), readonly=True)
+    shortage_units = fields.Float(digits=(20, 0), readonly=True, string='Known shortage units')
+    overage_units = fields.Float(digits=(20, 0), readonly=True)
+    unexpected_units = fields.Float(digits=(20, 0), readonly=True)
+    unreported_units = fields.Float(digits=(20, 0), readonly=True)
     matched_count = fields.Integer(readonly=True)
     shortage_count = fields.Integer(readonly=True)
     overage_count = fields.Integer(readonly=True)
@@ -237,6 +237,11 @@ class Reconciliation(models.Model):
                 'target': 'new', 'context': {'default_current_id': self.id, 'default_previous_id': self.previous_id.id,
                                            'default_company_id': self.company_id.id}}
 
+    def validate_investigation_ready(self):
+        self.ensure_one()
+        self.shipment_id._lock()
+        return self._validate_ready(check_review=True)
+
     def investigation_contract(self):
         """Phase 4 must revalidate in its own transaction before using this exact version."""
         self.shipment_id._lock()
@@ -254,6 +259,8 @@ class Reconciliation(models.Model):
             'reviewed_at': str(self.review_id.reviewed_at), 'notes': self.review_ids.mapped('notes'),
             'shortages': [dict(identity=l.canonical_identity, product_id=l.product_id.id,
                 shortage_qty=l.shortage_qty, unit_cost=l.unit_cost, exposure=l.exposure,
+                merchant_sku=l.merchant_sku, fnsku=l.fnsku, asin=l.asin, cost_source=l.cost_source,
+                cost_capture_date=l.cost_capture_date, cost_verified=l.cost_verified,
                 carton_ids=l.carton_ids.ids, stock_transfer_ids=l.picking_ids.ids,
                 receipt_line_ids=l.receipt_line_ids.ids, shipment_line_id=l.shipment_line_id.id)
                 for l in self.line_ids if l.shortage_qty]}
@@ -484,7 +491,7 @@ class ReconciliationShipment(models.Model):
                 coverage_status='reported' if row['received_qty'] is not None else 'unreported',
                 receipt_line_ids=[Command.set(row['source_line_ids'])],
                 carton_ids=[Command.set(source_line.carton_line_ids.carton_id.ids)],
-                picking_ids=[Command.set(self.source_ids.picking_id.ids)],
+                picking_ids=[Command.set(source_line.move_line_ids.picking_id.ids)],
                 explanation='Not Reported: variance, shortage and exposure are unknown.' if row['received_qty'] is None else
                     'Whole sellable units: variance = dispatch - received; matched = min; shortage = max(variance, 0); overage = max(-variance, 0). Exposure uses rounded frozen cost; no cross-SKU offsets.')
             values.append(value)
