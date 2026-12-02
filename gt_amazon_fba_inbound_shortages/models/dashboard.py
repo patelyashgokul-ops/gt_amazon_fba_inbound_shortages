@@ -1,4 +1,4 @@
-﻿"""Authorized single-company operational dashboard, no evidence payloads."""
+"""Authorized single-company operational dashboard, no evidence payloads."""
 from collections import defaultdict
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
@@ -106,6 +106,8 @@ class Dashboard(models.AbstractModel):
         charts.append({'title': 'Recovery breakdown Â· claim cohort', 'rows': [{'label': key.replace('_', ' ').title(), 'value': c[key]} for key in ('inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'unresolved_units')]})
         charts.append({'title': 'Current known shortages by dispatch month (not historical as-of)', 'rows': [{'label': str(month), 'value': qty} for month, qty in Q._read_group(rec, ['dispatch_date:month'], ['shortage_units:sum'])]})
         charts.append({'title': 'Actual cash by transaction month Â· gross / reversal / net', 'rows': [{'label': str(month), 'value': net, 'gross': gross, 'reversal': reversal} for month, gross, reversal, net in R._read_group(cash_domain, ['recovery_date:month'], ['ledger_gross_cash:sum', 'ledger_cash_reversal:sum', 'ledger_net_cash:sum'])]})
+        for card in cards:
+            card['tone'] = 'danger' if card['key'] in ('unresolved_units','unresolved_cost','known_exposure','shortage_units','conflicts') else 'warning' if card['key'] in ('incomplete','unknown','deadlines','evidence','stale') else 'success' if card['key'] in ('ledger_net_cash','total_recovered_units','inventory_found_units','cash_reimbursed_units','percentage') else 'blue'
         for chart in charts:
             maximum = max([abs(r['value']) for r in chart['rows']] or [1]) or 1
             for row in chart['rows']:

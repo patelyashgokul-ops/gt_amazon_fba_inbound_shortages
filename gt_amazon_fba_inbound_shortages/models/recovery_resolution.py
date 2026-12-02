@@ -193,6 +193,8 @@ class RecoveryResolution(models.Model):
         self.ensure_one()
         self.env['gt.fba.recovery.event']._insert({'company_id': self.company_id.id, 'claim_id': self.id,
             'recovery_id': recovery.id if recovery else False, 'kind': kind, 'reason': reason,
+            'source_reference': recovery.external_reference if recovery else self.case_id,
+            'evidence_ids': [Command.set((recovery.evidence_ids if recovery else self.evidence_ids.filtered(lambda e: e.status == 'verified')).ids)],
             'user_id': self.env.uid, 'event_date': fields.Datetime.now(), 'result_values': self.recovery_summary})
 
     @api.model
@@ -345,6 +347,8 @@ class RecoveryEventExtended(models.Model):
     _inherit = 'gt.fba.recovery.event'
     recovery_id = fields.Many2one(required=False)
     reason = fields.Text()
+    source_reference = fields.Char()
+    evidence_ids = fields.Many2many('gt.fba.evidence', check_company=True)
     previous_values = fields.Json()
     result_values = fields.Json()
 

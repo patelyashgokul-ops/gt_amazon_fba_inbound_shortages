@@ -119,7 +119,8 @@ class Recovery(models.Model):
     def _event(self, kind):
         for r in self:
             self.env['gt.fba.recovery.event']._insert({'recovery_id': r.id, 'company_id': r.company_id.id,
-                'claim_id': r.claim_id.id, 'kind': kind, 'user_id': self.env.uid, 'event_date': fields.Datetime.now()})
+                'claim_id': r.claim_id.id, 'kind': kind, 'user_id': self.env.uid, 'event_date': fields.Datetime.now(),
+                'source_reference': r.external_reference, 'reason': r.source, 'evidence_ids': [Command.set(r.evidence_ids.ids)]})
 
     def _validate(self):
         self.ensure_one()
