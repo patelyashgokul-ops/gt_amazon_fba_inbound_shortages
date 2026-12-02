@@ -313,19 +313,19 @@
         <sheet>
           <field name="shipment_state" invisible="True"/>
           <group>
-            <field name="shipment_id" readonly="shipment_state != 'draft'"/>
-            <field name="company_id" readonly="shipment_state != 'draft'"/>
-            <field name="identifier" readonly="shipment_state != 'draft'"/>
-            <field name="tracking_reference" readonly="shipment_state != 'draft'"/>
-            <field name="weight" readonly="shipment_state != 'draft'"/>
-            <field name="weight_unit" readonly="shipment_state != 'draft'"/>
-            <field name="length" readonly="shipment_state != 'draft'"/>
-            <field name="width" readonly="shipment_state != 'draft'"/>
-            <field name="height" readonly="shipment_state != 'draft'"/>
-            <field name="dimension_unit" readonly="shipment_state != 'draft'"/>
-            <field name="packing_date" readonly="shipment_state != 'draft'"/>
-            <field name="packed_by_id" readonly="shipment_state != 'draft'"/>
-            <field name="notes" readonly="shipment_state != 'draft'"/>
+            <field name="shipment_id" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="company_id" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="identifier" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="tracking_reference" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="weight" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="weight_unit" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="length" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="width" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="height" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="dimension_unit" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="packing_date" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="packed_by_id" readonly="shipment_id and shipment_state != 'draft'"/>
+            <field name="notes" readonly="shipment_id and shipment_state != 'draft'"/>
           </group>
           <field name="content_ids" readonly="shipment_state != 'draft'" context="{'default_company_id': company_id}">
             <list editable="bottom">

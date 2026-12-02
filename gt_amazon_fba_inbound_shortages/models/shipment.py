@@ -18,7 +18,7 @@ class Shipment(models.Model):
     amazon_shipment_id = fields.Char(required=True, index=True, copy=False)
     account_id = fields.Many2one('gt.fba.account', required=True, ondelete='restrict', check_company=True)
     marketplace_identifier = fields.Char(related='account_id.marketplace_identifier')
-    currency_id = fields.Many2one(related='company_id.currency_id')
+    currency_id = fields.Many2one('res.currency', required=True, readonly=True, default=lambda s: s.env.company.currency_id)
     user_id = fields.Many2one('res.users', default=lambda s: s.env.user, required=True, check_company=True)
     warehouse_id = fields.Many2one('stock.warehouse', required=True, check_company=True)
     fulfillment_center = fields.Char()
@@ -82,14 +82,21 @@ class Shipment(models.Model):
     def create(self, vals_list):
         result = []
         for vals in vals_list:
-            if self._protected() & vals.keys():
-                raise AccessError(_('Shipment lifecycle and snapshot fields are controlled by server actions.'))
-            if {'external_review_note', 'planning_review_note'} & vals.keys():
-                manager(self.env)
-            vals = trimmed(vals, ['amazon_shipment_id'])
+            vals = dict(vals)
             company = self.env['res.company'].browse(vals.get('company_id', self.env.company.id))
             if company not in self.env.companies:
                 raise AccessError(_('Company is outside your allowed companies.'))
+            if vals.get('currency_id') and vals['currency_id'] != company.currency_id.id:
+                raise ValidationError(_('Dispatch costs must use the shipment company currency.'))
+            vals['currency_id'] = company.currency_id.id
+            for key in self._protected() & vals.keys():
+                expected = 'draft' if key == 'state' else 'New' if key == 'name' else False
+                if vals[key] != expected:
+                    raise AccessError(_('Shipment lifecycle and snapshot fields are controlled by server actions.'))
+                del vals[key]
+            if {'external_review_note', 'planning_review_note'} & vals.keys():
+                manager(self.env)
+            vals = trimmed(vals, ['amazon_shipment_id'])
             account = self.env['gt.fba.account'].browse(vals.get('account_id'))
             account._allowed_company()
             self.env.cr.execute('SELECT id FROM gt_fba_account WHERE id=%s FOR UPDATE', [account.id])
@@ -104,6 +111,8 @@ class Shipment(models.Model):
 
     def write(self, vals):
         self._lock()
+        if {'company_id', 'currency_id'} & vals.keys():
+            raise UserError(_('Shipment company and cost currency are fixed at creation; create a new draft shipment.'))
         if self._protected() & vals.keys():
             raise AccessError(_('Use the controlled shipment actions to change lifecycle or snapshot fields.'))
         if {'external_review_note', 'planning_review_note'} & vals.keys():
@@ -225,6 +234,8 @@ class Shipment(models.Model):
         self.ensure_one()
         self._validate_relations()
         self._check_company()
+        if self.currency_id != self.company_id.currency_id:
+            raise ValidationError(_('Company currency changed after this draft was created. Recreate the dispatch in the correct currency.'))
         if not self.account_id.active:
             raise ValidationError(_('Select an active seller account before preparing dispatch.'))
         if not self.dispatch_date or not self.line_ids:
@@ -396,7 +407,7 @@ class ShipmentLine(models.Model):
     cost_review_note = fields.Text()
     use_alternative_cost = fields.Boolean()
     proposed_unit_cost = fields.Float(digits='Product Price')
-    currency_id = fields.Many2one(related='company_id.currency_id')
+    currency_id = fields.Many2one(related='shipment_id.currency_id')
     total_cost = fields.Monetary(compute='_compute_totals')
     missing_cost = fields.Boolean(compute='_compute_totals')
     move_line_ids = fields.Many2many('stock.move.line', readonly=True)
@@ -434,11 +445,11 @@ class ShipmentLine(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for v in vals_list:
-            if self._protected() & v.keys():
+            if any(v[k] not in (False, None, [], '') for k in self._protected() & v.keys()):
                 raise AccessError(_('SKU snapshots, stock references and captured costs are controlled by server actions.'))
             if self.env['gt.fba.shipment'].browse(v.get('shipment_id')).source_mode != 'external':
                 raise UserError(_('Generate stock-derived lines from selected completed transfers.'))
-        return super().create([self._identity_values(v) for v in vals_list])
+        return super().create([self._identity_values({k: value for k, value in v.items() if k not in self._protected()}) for v in vals_list])
 
     def write(self, vals):
         if self._protected() & vals.keys():

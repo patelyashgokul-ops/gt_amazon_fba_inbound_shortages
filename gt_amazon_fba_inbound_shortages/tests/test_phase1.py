@@ -312,3 +312,10 @@ class TestPhase1(FbaCase):
         p=self.env['product.product'].create({'name':'Weight product','uom_id':self.env.ref('uom.product_uom_kgm').id})
         m=self.make_mapping(p,'NOT-SELLABLE')
         with self.assertRaises(ValidationError),self.cr.savepoint():self.line(self.shipment(),mapping=m)
+
+    def test_frozen_currency_preserved(self):
+        s,l,*_=self.ready();s.action_freeze_dispatch()
+        currency=s.currency_id;total=s.dispatch_cost
+        self.company.currency_id=self.env.ref('base.EUR')
+        self.assertEqual(s.currency_id,currency);self.assertEqual(l.currency_id,currency)
+        self.assertEqual(s.dispatch_cost,total);self.assertEqual(s.snapshot['currency'],'USD')
