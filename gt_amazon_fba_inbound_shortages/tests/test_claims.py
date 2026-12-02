@@ -11,6 +11,7 @@ from unittest.mock import patch
 from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
+from odoo.tools.pdf import PdfFileReader
 from .common import FbaCase
 from .test_reconciliation import TestReconciliation
 from .test_reconciliation_demo import TestReconciliationDemo
@@ -246,6 +247,11 @@ class TestClaims(FbaCase):
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             names=z.namelist(); prefix=c.name+'/'
             self.assertTrue(z.read(prefix+'00_Claim_Summary.pdf').startswith(b'%PDF-'))
+            reader=PdfFileReader(io.BytesIO(z.read(prefix+'00_Claim_Summary.pdf')))
+            text=' '.join(page.extract_text() for page in reader.pages)
+            self.assertIn('Approved units: 2',text)
+            self.assertIn('10.00',text)
+            self.assertIn('not an Amazon-issued document',text)
             manifest=json.loads(z.read(prefix+'08_Evidence_Manifest.json'))
             self.assertEqual(manifest['revision_fingerprint'],c.revision_id.fingerprint)
             for item in manifest['evidence']:
@@ -407,6 +413,16 @@ class TestClaims(FbaCase):
         self.assertEqual(c.submission_date,date)
         self.assertTrue(c.event_ids.filtered(lambda e:'Historical outside-window' in e.summary))
 
+    def test_T30_late_historical_record_with_verified_evidence(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        e=self.evidence(c,'correspondence');e.action_verify_evidence()
+        c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
+        late=c.deadline+timedelta(days=1)
+        with patch('odoo.addons.gt_amazon_fba_inbound_shortages.models.claim.local_date',return_value=late+timedelta(days=2)):
+            self.fail(UserError,lambda:c._record_submission('LATE-0001',late,'SYNTHETIC late ordinary submission.'))
+            c._record_submission('LATE-0001',late,'SYNTHETIC historical late manual recording; verified evidence, no timeliness claim.',historical=True,evidence=e)
+        self.assertEqual(c.submission_date,late)
+
     def test_T90_conflicting_case_id_constraint(self):
         from psycopg2 import IntegrityError
         c=self.approved();c._record_submission('000DUPLICATE',fields.Date.today(),'SYNTHETIC first case.')
@@ -458,6 +474,36 @@ class TestClaims(FbaCase):
         pdf,kind=self.menv['ir.actions.report'].with_context(force_report_rendering=True)._render_qweb_pdf('gt_amazon_fba_inbound_shortages.report_claim_draft',c.ids)
         self.assertEqual(kind,'pdf');self.assertTrue(pdf.startswith(b'%PDF-'))
 
+    def test_T18_T19_policy_ambiguity_and_revision_preservation(self):
+        c=self.approved();old=c.revision_id;old_policy=old.snapshot['policy']
+        c._decision('return','SYNTHETIC new policy revision review.')
+        c.policy_id.active=False
+        new=self.policy(revision='SYNTHETIC-2');new.action_verify_policy()
+        c._set_deadline(fields.Date.today()-timedelta(days=1),'SYNTHETIC documented deadline correction under new policy.')
+        self.assertEqual(old.snapshot['policy'],old_policy);self.assertEqual(c.policy_revision,'SYNTHETIC-2')
+        conflict=self.policy(revision='SYNTHETIC-CONFLICT',active=False)
+        with self.env.cr.savepoint():
+            self.env.cr.execute('UPDATE gt_fba_policy SET active=true WHERE id=%s',[conflict.id]);conflict.invalidate_recordset()
+            self.fail(UserError,lambda:self.menv['gt.fba.policy']._select(c))
+
+    def test_authorized_source_attachment_linking(self):
+        c=self.prepare()
+        source=self.menv['ir.attachment'].create({'name':'source.txt','raw':b'SYNTHETIC authorized original record attachment.',
+            'res_model':'gt.fba.shipment','res_id':self.s.id,'company_id':self.company.id})
+        e=self.menv['gt.fba.evidence']._link_authorized_attachment(c,source,'dispatch','Synthetic dispatch source','SYNTHETIC source provenance.')
+        self.assertEqual(bytes(e.attachment_id.raw),bytes(source.raw));self.assertEqual(e.status,'pending')
+        self.assertEqual(e.source_attachment_id,source)
+
+    def test_T73_T85_T101_historical_auditor_access(self):
+        c=self.approved();rev=c.revision_id;c.action_generate_claim_pdf()
+        export=c.export_ids.filtered(lambda e:e.status=='success')
+        c._decision('return','SYNTHETIC historical approval withdrawal.')
+        action=export.with_user(self.auditor).action_download();self.assertIn('/web/content/',action['url'])
+        html,_=self.menv['ir.actions.report']._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids)
+        self.assertIn(b'HISTORICAL',html)
+        self.fail(AccessError,lambda:export.with_user(self.auditor).write({'attachment_id':False}))
+        self.fail(AccessError,lambda:self.menv['ir.actions.report'].with_context(allowed_company_ids=[self.other.id])._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids))
+
 
 @tagged('post_install','-at_install','fba_phase4')
 class TestClaimDemo(TestReconciliationDemo):
@@ -472,7 +518,7 @@ class TestClaimDemo(TestReconciliationDemo):
 
     # Avoid inheriting every one-SKU test with incompatible demo setup.
     def test_T117_T120_demo_full_partial_evidence(self):
-        c=self.prepare(); self.configure(c); self.complete(c,4)
+        c=self.prepare(); c._put({'name':'FBA-CLM-DEMO-001'}); self.configure(c); self.complete(c,4)
         self.assertEqual((c.original_shortage,c.exposure,c.evidence_pct,c.missing_count),(30,230,80,1))
         self.fail(UserError,c.action_submit_for_review)
         self.complete(c)
@@ -485,6 +531,17 @@ class TestClaimDemo(TestReconciliationDemo):
         l.write({'proposed_qty':15,'approved_qty':15,'excluded_qty':0})
         c.action_submit_for_review(); c.action_approve_claim()
         self.assertEqual((c.approved_qty,c.cost_basis),(30,230))
+        c.action_generate_claim_pdf();c.action_export_claim_package()
+        evidence_dir=Path(__file__).resolve().parents[1]/'.test'/'phase4_samples'
+        evidence_dir.mkdir(exist_ok=True)
+        exports=c.export_ids.filtered(lambda e:e.status=='success')
+        for export in exports:
+            (evidence_dir/export.filename).write_bytes(bytes(export.attachment_id.raw))
+        (evidence_dir/'demo_results.json').write_text(json.dumps({'claim':c.name,'shipment':c.amazon_shipment_id,
+            'dispatched':500,'received':470,'observed_shortage':30,'exposure':230,
+            'missing_evidence_pct':80,'complete_evidence_pct':100,'partial_qty':27,'partial_cost':206,
+            'approved_qty':c.approved_qty,'approved_cost':c.cost_basis,'revision':c.revision_id.number,
+            'exports':[{'filename':e.filename,'sha256':e.checksum,'size':e.file_size} for e in exports]},indent=2))
 
 
 # Reuse helpers without discovering the parent suite again for demo fixtures.
