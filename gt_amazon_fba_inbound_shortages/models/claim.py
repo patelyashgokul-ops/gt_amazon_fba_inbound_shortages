@@ -288,6 +288,11 @@ class Claim(models.Model):
         self._review_ready()
         if not self.approved_qty:
             raise UserError(_('Set positive internally approved quantities before review.'))
+        for line in self.line_ids:
+            if line.approved_qty + line.excluded_qty != line.applicable_shortage:
+                raise UserError(_('Document the exclusion of every current shortage unit not included in the approval: %s.') % line.merchant_sku)
+            line._update({'eligibility': 'eligible' if line.approved_qty == line.applicable_shortage and line.approved_qty
+                else 'partial' if line.approved_qty else 'excluded'})
         snapshot = self._approval_snapshot()
         revisions = self.revision_ids
         rev = self.env['gt.fba.claim.revision']._insert({'claim_id': self.id, 'company_id': self.company_id.id,
@@ -648,7 +653,7 @@ class ClaimLine(models.Model):
         for l in self:
             for k in ('proposed_qty', 'approved_qty', 'excluded_qty', 'applicable_shortage'):
                 whole(l[k], k, positive=False)
-            if l.proposed_qty > l.applicable_shortage or l.approved_qty > l.proposed_qty or l.excluded_qty + l.proposed_qty > l.applicable_shortage:
+            if l.proposed_qty > l.applicable_shortage or l.approved_qty > l.proposed_qty or l.excluded_qty + l.approved_qty > l.applicable_shortage:
                 raise ValidationError(_('Claim quantities exceed the applicable known shortage or proposed limit.'))
             if l.excluded_qty and not l.exclusion_reason:
                 raise ValidationError(_('Document every excluded quantity.'))

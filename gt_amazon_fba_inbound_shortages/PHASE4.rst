@@ -38,7 +38,8 @@ related-parent constraints apply in addition to the global access domains.
 
 Quantity preparation uses nonnegative whole units. Proposed quantities cannot
 exceed the applicable known shortage; approved quantities cannot exceed proposed
-quantities; proposed plus excluded units cannot exceed the shortage. Exclusions
+quantities; approved plus excluded units cannot exceed the shortage. Approval
+requires an explicit approved/excluded decision for every applicable unit. Exclusions
 require reasons. Unit costs and original observation facts cannot be changed by
 ordinary ORM writes. Estimated claim cost basis is the sum of company-currency
 rounded approved quantity times frozen unit cost for each distinct identity.

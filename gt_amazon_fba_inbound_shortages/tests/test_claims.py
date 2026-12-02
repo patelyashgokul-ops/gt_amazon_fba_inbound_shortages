@@ -428,6 +428,16 @@ class TestClaims(FbaCase):
         c.line_ids._update({'approved_qty':0});self.assert_blocked(UserError,c.action_approve_claim)
         self.assert_blocked(AccessError,lambda:c.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_approve_claim())
 
+    def test_partial_manager_approval_requires_documented_exclusion(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        c.line_ids.write({'approved_qty':1});c.action_submit_for_review()
+        self.assert_blocked(UserError,c.action_approve_claim)
+        c._decision('return','SYNTHETIC manager must document the excluded unit.')
+        c.line_ids.write({'excluded_qty':1,'exclusion_reason':'SYNTHETIC manager documented partial eligibility.'})
+        c.action_submit_for_review();c.action_approve_claim()
+        self.assertEqual((c.proposed_qty,c.approved_qty,c.excluded_qty,c.cost_basis),(2,1,1,5))
+        self.assertEqual(c.revision_id.snapshot['lines'][0]['eligibility'],'partial')
+
     def test_T66_resolved_shortage_refresh(self):
         c=self.approved();rev=c.revision_id
         self.batch(qty=10,asof='2026-11-02 12:00:00').action_apply()
