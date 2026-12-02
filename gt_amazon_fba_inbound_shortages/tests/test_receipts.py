@@ -89,6 +89,7 @@ class TestReceipts(FbaCase):
     def test_T26_authorized_resolution(self):
         b=self.batch(rows=[self.row(sku='UNKNOWN-999')])
         r=self.proposal(b,user=self.operator)
+        r.shipment_line_id=self.dispatch
         with self.assertRaises(AccessError):r.action_approve()
         r.with_user(self.manager).action_approve();b.invalidate_recordset()
         self.assertEqual(b.state,'ready');b.action_apply()

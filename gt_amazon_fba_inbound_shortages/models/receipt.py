@@ -312,12 +312,15 @@ class ImportBatch(models.Model):
                 approved = resolution[0]
                 if approved.source_digest == parser.digest(row['raw']):
                     product = approved.product_id
-                    matches = self.shipment_id.line_ids.filtered(lambda l: l.product_id == product)
-                    if len(matches) <= 1:
-                        frozen = matches
-                        status = 'exact' if frozen else 'unexpected'
-                        key = 'line:%s' % frozen.id if frozen else self._unexpected_identity(
-                            product, row.get('sku'), row.get('fnsku'), approved.resulting_mapping_id)
+                    # Product equality is never canonical inventory identity evidence.
+                    # An alias needs an explicit reviewed frozen target. A verified
+                    # distinct mapping remains unexpected even for the same product.
+                    target = approved.shipment_line_id
+                    if target:
+                        frozen, status, key = target, 'exact', 'line:%s' % target.id
+                    elif status == 'unexpected' or not self.shipment_id.line_ids.filtered(lambda l: l.product_id == product):
+                        frozen, status = self.shipment_id.line_ids.browse(), 'unexpected'
+                        key = self._unexpected_identity(product, row.get('sku'), row.get('fnsku'), approved.resulting_mapping_id)
             accepted_unexpected = status == 'unexpected' and len(resolution) == 1
             if status != 'exact' and not accepted_unexpected:
                 errors.append('IDENTITY: %s requires authorized resolution.' % status)
@@ -568,6 +571,7 @@ class Resolution(models.Model):
     raw_sku = fields.Char(related='line_id.raw_sku')
     raw_fnsku = fields.Char(related='line_id.raw_fnsku')
     product_id = fields.Many2one('product.product', required=True, check_company=True, ondelete='restrict')
+    shipment_line_id = fields.Many2one('gt.fba.shipment.line', check_company=True, ondelete='restrict', string='Explicit frozen alias target')
     reason = fields.Text(required=True)
     state = fields.Selection([('proposed', 'Awaiting Manager Review'), ('approved', 'Approved'), ('rejected', 'Rejected')], default='proposed', readonly=True)
     source_digest = fields.Char(readonly=True)
@@ -582,7 +586,7 @@ class Resolution(models.Model):
     def create(self, vals_list):
         operator(self.env)
         for vals in vals_list:
-            if set(vals) - {'line_id', 'company_id', 'product_id', 'reason'}:
+            if set(vals) - {'line_id', 'company_id', 'product_id', 'reason', 'shipment_line_id'}:
                 raise AccessError(_('Resolution approval fields are controlled.'))
             line = self.env['gt.fba.import.line'].browse(vals.get('line_id'))
             line.check_access('read')
@@ -594,9 +598,17 @@ class Resolution(models.Model):
             vals['previous_mapping_id'] = line.shipment_line_id.mapping_id.id
         return super(Resolution, clean_defaults(self)).create(vals_list)
 
-    @api.constrains('product_id', 'reason', 'company_id', 'line_id')
+    @api.constrains('product_id', 'reason', 'company_id', 'line_id', 'shipment_line_id')
     def _validate_proposal(self):
         for r in self:
+            target = r.shipment_line_id
+            if target:
+                if target.shipment_id != r.shipment_id or target.product_id != r.product_id:
+                    raise ValidationError(_('Alias target must be a frozen identity in this shipment with the verified product.'))
+                if r.line_id.fnsku and target.fnsku and r.line_id.fnsku != target.fnsku:
+                    raise ValidationError(_('Different FNSKU identities cannot be merged by a product-only resolution.'))
+                if r.line_id.mapping_status == 'unexpected':
+                    raise ValidationError(_('A distinct mapped SKU remains an unexpected identity; do not merge it into dispatch.'))
             if r.product_id.company_id and r.product_id.company_id != r.company_id:
                 raise ValidationError(_('Candidate product is outside the import company.'))
             if not r.reason or not r.reason.strip() or len(r.reason) > 4096:
@@ -608,7 +620,7 @@ class Resolution(models.Model):
         operator(self.env)
         self.check_access('write')
         self.batch_id._guard()
-        if any(r.state != 'proposed' for r in self) or set(vals) - {'product_id', 'reason'}:
+        if any(r.state != 'proposed' for r in self) or set(vals) - {'product_id', 'reason', 'shipment_line_id'}:
             raise AccessError(_('Reviewed resolutions and approval fields are immutable.'))
         return super().write(vals)
 
