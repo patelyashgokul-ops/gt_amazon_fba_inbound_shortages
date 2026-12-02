@@ -30,7 +30,7 @@ class Recovery(models.Model):
     source = fields.Text(required=True)
     notes = fields.Text()
     currency_id = fields.Many2one('res.currency', required=True, default=lambda s: s.env.company.currency_id)
-    company_currency_id = fields.Many2one(related='company_id.currency_id')
+    company_currency_id = fields.Many2one('res.currency', required=True, readonly=True, default=lambda s: s.env.company.currency_id)
     amount = fields.Monetary(default=0)
     company_amount = fields.Monetary(currency_field='company_currency_id', readonly=True)
     exchange_rate = fields.Float(readonly=True, digits=(20, 10))
@@ -87,7 +87,9 @@ class Recovery(models.Model):
                 raise UserError(_('Recovery requires an actually submitted immutable claim revision.'))
             if vals.get('company_id', c.company_id.id) != c.company_id.id:
                 raise ValidationError(_('Recovery and claim companies must agree.'))
-            vals.update(company_id=c.company_id.id, name=self.env['ir.sequence'].with_company(c.company_id).next_by_code('gt.fba.recovery'))
+            if c.currency_id != c.company_id.currency_id:
+                raise ValidationError(_('Company currency changed since submission; explicit historical valuation review is required.'))
+            vals.update(company_id=c.company_id.id, company_currency_id=c.currency_id.id, name=self.env['ir.sequence'].with_company(c.company_id).next_by_code('gt.fba.recovery'))
             vals['external_reference'] = vals.get('external_reference', '').strip()
             if not vals['external_reference']:
                 raise ValidationError(_('A stable external transaction identity is required.'))
@@ -235,7 +237,7 @@ class RecoveryLine(models.Model):
     claim_id = fields.Many2one(related='recovery_id.claim_id', store=True)
     identity = fields.Char(required=True)
     quantity = fields.Float(required=True, digits=(20, 0))
-    unit_cost = fields.Float(compute='_cost')
+    unit_cost = fields.Monetary(compute='_cost', currency_field='company_currency_id')
     currency_id = fields.Many2one(related='recovery_id.currency_id')
     cash_amount = fields.Monetary()
     original_line_id = fields.Many2one('gt.fba.recovery.line', check_company=True, ondelete='restrict')

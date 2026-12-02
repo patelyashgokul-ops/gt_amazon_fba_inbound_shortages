@@ -430,3 +430,29 @@ class AllocationCurrencyGuard(models.Model):
             if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
                 raise UserError(_('Select one original transaction currency.'))
         return super()._read_group(domain, groupby, aggregates, **kwargs)
+
+class RecoveryCompanySequence(models.Model):
+    _inherit = 'gt.fba.recovery'
+    _company_reference_unique = models.Constraint('UNIQUE(company_id, name)', 'Recovery reference already exists in this company.')
+
+    @api.model
+    def _ensure_company_sequences(self, companies=None):
+        import re
+        companies = companies if companies is not None else self.env['res.company'].search([])
+        for company in companies:
+            domain = [('code', '=', 'gt.fba.recovery'), ('company_id', '=', company.id)]
+            if not self.env['ir.sequence'].search_count(domain):
+                names = self.search_read([('company_id', '=', company.id)], ['name'])
+                maximum = max([int(row['name'].rsplit('-', 1)[1]) for row in names if re.fullmatch(r'FBA-RCV-\d+', row['name'])] or [0])
+                self.env['ir.sequence'].create({'name': 'FBA Recovery - %s' % company.name, 'code': 'gt.fba.recovery',
+                    'company_id': company.id, 'prefix': 'FBA-RCV-', 'padding': 5, 'number_next': maximum + 1})
+
+
+class RecoveryNewCompany(models.Model):
+    _inherit = 'res.company'
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        companies = super().create(vals_list)
+        self.env['gt.fba.recovery']._ensure_company_sequences(companies)
+        return companies
