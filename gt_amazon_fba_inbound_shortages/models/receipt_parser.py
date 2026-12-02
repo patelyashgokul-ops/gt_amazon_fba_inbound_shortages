@@ -148,9 +148,11 @@ def parse(raw, config, selected_shipment, manual_asof=None):
             raise ValueError('Header exceeds column or field limits.')
         if len(set(headers)) != len(headers):
             raise ValueError('Duplicate headers are unsupported.')
-        needed = {'shipment', 'received'} | ({'sku'} if 'sku' in mapping else {'fnsku'})
+        needed = {'shipment', 'received'}
         if any(mapping[k] not in headers for k in needed):
             raise ValueError('Missing required header.')
+        if not any(mapping.get(key) in headers for key in ('sku', 'fnsku')):
+            raise ValueError('Missing required header for Merchant SKU or FNSKU.')
         if not manual_asof and ('asof' not in mapping or mapping['asof'] not in headers):
             raise ValueError('Provide a report timestamp column or a manual verified as-of timestamp.')
         positions = {key: headers.index(header) for key, header in mapping.items() if header in headers}

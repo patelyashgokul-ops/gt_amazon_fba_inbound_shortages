@@ -421,6 +421,7 @@ class ImportBatch(models.Model):
             self.check_access('write')
             shipment = self.shipment_id
             shipment._lock()  # Includes a row-version fence for REPEATABLE READ retries.
+            self.invalidate_recordset()
             if self.state in ('applied', 'superseded'):
                 return self._open()
             self._guard()

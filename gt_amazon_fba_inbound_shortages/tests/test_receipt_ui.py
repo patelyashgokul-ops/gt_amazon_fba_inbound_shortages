@@ -1,0 +1,51 @@
+import json
+
+from odoo.tests import tagged
+from odoo.tests.common import HttpCase
+
+from .common import FbaCase
+
+
+@tagged('post_install', '-at_install', 'fba_phase2_ui')
+class TestReceiptUI(FbaCase, HttpCase):
+    def test_operator_upload_preview_validate_apply(self):
+        shipment,*_=self.ready();shipment.action_freeze_dispatch()
+        profile=self.menv['gt.fba.import.profile'].create({'name':'Synthetic browser profile','company_id':self.company.id})
+        action=self.env['ir.actions.act_window'].create({'name':'Receipt import browser smoke test',
+            'res_model':'gt.fba.import.wizard','view_mode':'form','context':json.dumps({
+                'default_company_id':self.company.id,'default_account_id':self.account.id,'default_shipment_id':shipment.id,
+                'default_profile_id':profile.id,'default_manual_asof':'2026-11-01 12:00:00',
+                'default_manual_provenance':'Synthetic browser fixture metadata'})})
+        code=r"""
+        (async()=>{
+            const waitFor=async(fn)=>{
+                for(let i=0;i<240;i++){
+                    const result=fn();if(result)return result;
+                    const error=document.querySelector('.o_error_dialog');
+                    if(error)throw new Error(error.innerText);
+                    await new Promise(r=>setTimeout(r,250));
+                }
+                throw new Error('Receipt browser workflow timed out');
+            };
+            const input=await waitFor(()=>document.querySelector('.o_field_widget[name="upload"] input[type="file"]'));
+            const data=new DataTransfer();
+            data.items.add(new File([SOURCE],'synthetic_browser_receipt.csv',{type:'text/csv'}));
+            input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+            await waitFor(()=>document.querySelector('.o_field_widget[name="filename"]') || document.body.innerText.includes('synthetic_browser_receipt.csv'));
+            await new Promise(r=>setTimeout(r,600));
+            (await waitFor(()=>document.querySelector('button[name="action_preview"]'))).click();
+            await waitFor(()=>document.body.innerText.includes('Receipt Lines') && document.body.innerText.includes('Preview only'));
+            console.log('Browser uploaded real file; preview rendered without activation');
+            document.querySelector('button[name="action_validate"]').click();
+            await waitFor(()=>document.body.innerText.includes('Validation passed'));
+            (await waitFor(()=>document.querySelector('button[name="action_apply"]'))).click();
+            await waitFor(()=>document.querySelector('.o_arrow_button_current')?.innerText.includes('Applied'));
+            console.log('Browser receipt upload, preview, validate and application succeeded');
+            console.log('test successful');
+        })();
+        """.replace('SOURCE',json.dumps('Shipment ID,Merchant SKU,Received Quantity\n%s,000SKU-A,8\n'%shipment.amazon_shipment_id))
+        self.browser_js('/odoo/action-%s'%action.id,code,login=self.operator.login,timeout=100)
+        shipment.invalidate_recordset()
+        self.assertEqual(shipment.receipt_units,8)
+        self.assertEqual(shipment.effective_receipt_id.uploaded_by,self.operator)
+        self.assertEqual(shipment.effective_receipt_id.applied_by,self.operator)

@@ -63,6 +63,16 @@ class TestReceipts(FbaCase):
         # Same product through a different, unverified source identity cannot bypass review.
         self.make_mapping(self.product,'ALIAS','ALIAS-FN')
         b=self.batch(rows=[self.row(sku='ALIAS')]);self.assert_blocked(b)
+        # Several frozen SKUs may share a product; an unknown alias to that product
+        # cannot unambiguously select either historical SKU even after a proposal.
+        shipment=self.shipment()
+        for i in range(2):
+            mapping=self.make_mapping(self.product,'AMBIGUOUS-%s'%i)
+            line=self.line(shipment,mapping=mapping);self.pack(line,identifier='AMB-%s'%i)
+        self.approve(shipment);shipment.action_prepare_dispatch();shipment.action_freeze_dispatch()
+        b=self.batch(shipment=shipment,rows=[(shipment.amazon_shipment_id,'UNRECOGNIZED-ALIAS','','1')])
+        r=self.proposal(b);r.action_approve()
+        self.assert_blocked(b)
 
     def test_T24_unknown(self):
         b=self.batch(rows=[self.row(sku='UNKNOWN-999')]);self.assertEqual(b.unmapped_rows,1);self.assert_blocked(b)
@@ -168,6 +178,45 @@ class TestReceipts(FbaCase):
         b=self.batch(qty=9,asof='2026-11-02 12:00:00',coverage='partial');b.action_apply()
         self.assertEqual(self.s.receipt_coverage,'incomplete');self.assertEqual(self.s.latest_complete_receipt_id,a)
         self.assertEqual(self.s.receipt_snapshot(complete=True)['import_id'],a.id)
+
+    def test_omitted_frozen_identity_and_explicit_zero(self):
+        shipment=self.shipment()
+        mapping=self.make_mapping(self.product,'SECOND-SKU')
+        first=self.line(shipment);self.pack(first,identifier='C1')
+        second=self.line(shipment,mapping=mapping);self.pack(second,identifier='C2')
+        self.approve(shipment);shipment.action_prepare_dispatch();shipment.action_freeze_dispatch()
+        b=self.batch(shipment=shipment,rows=[(shipment.amazon_shipment_id,'000SKU-A','','0')])
+        self.assertEqual(b.coverage_status,'incomplete');b.action_apply()
+        rows=shipment.receipt_snapshot()['rows']
+        self.assertEqual(len(rows),2)
+        explicit=next(r for r in rows if not r['unreported']);missing=next(r for r in rows if r['unreported'])
+        self.assertTrue(explicit['explicit_zero']);self.assertEqual(explicit['received_qty'],0)
+        self.assertFalse(missing['explicit_zero']);self.assertIsNone(missing['received_qty'])
+        self.assertFalse(shipment.latest_complete_receipt_id)
+
+    def test_status_and_date_provenance(self):
+        mapping=dict(self.profile.column_mapping,status='Amazon Status',asof='Report Timestamp')
+        self.profile.column_mapping=mapping
+        b=self.menv['gt.fba.import.batch'].create({'shipment_id':self.s.id,'profile_id':self.profile.id,
+            'original_filename':'synthetic_status.csv'})
+        raw=('Shipment ID,Merchant SKU,Received Quantity,Report Timestamp,Amazon Status\n%s,000SKU-A,8,2026-11-01T12:00:00Z,NEW_UNKNOWN_STATUS\n'%self.s.amazon_shipment_id).encode()
+        b._upload(base64.b64encode(raw));b.action_apply()
+        self.assertEqual(b.date_provenance,'source');self.assertEqual(b.line_ids.normalized_status,'unknown')
+        self.assertEqual(self.s.amazon_status,'unknown');self.assertIn('Unrecognized',b.validation_summary)
+        self.assertEqual(b.line_ids.report_asof,fields.Datetime.to_datetime('2026-11-01 12:00:00'))
+
+    def test_profile_and_parent_authorization(self):
+        b=self.batch()
+        # The native Odoo 20 access operator also honors shipment restrictions
+        # stricter than the baseline company rule.
+        self.env['ir.access'].create({'name':'Test restricted shipment','model_id':self.env['ir.model']._get_id('gt.fba.shipment'),
+            'operation':'r','domain':"[('id', '!=', %s)]"%self.s.id})
+        for record,names in ((b,['name']),(b.line_ids,['raw_data']),(b.attachment_id,['raw'])):
+            with self.assertRaises(AccessError):record.with_user(self.operator).read(names)
+
+    def test_import_profile_manager_only(self):
+        with self.assertRaises(AccessError):self.profile.with_user(self.operator).write({'delimiter':'\t'})
+        with self.assertRaises(AccessError):self.profile.with_user(self.auditor).write({'notes':'edit'})
 
     def test_T42_duplicates(self):
         b=self.batch(rows=[self.row(qty=7),self.row(qty=8)]);self.assertEqual(b.duplicate_rows,2);self.assert_blocked(b)
