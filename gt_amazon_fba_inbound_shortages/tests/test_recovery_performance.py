@@ -8,7 +8,7 @@ from odoo.tests import tagged
 from .test_recovery_operations import TestRecoveryOperations
 
 
-@tagged('post_install', '-at_install', 'fba_phase5_performance')
+@tagged('post_install', '-at_install', '-fba_phase5_extended', 'fba_phase5_performance')
 class TestRecoveryPerformance(TestRecoveryOperations):
     def test_dashboard_representative_workload(self):
         c = self.submitted()
