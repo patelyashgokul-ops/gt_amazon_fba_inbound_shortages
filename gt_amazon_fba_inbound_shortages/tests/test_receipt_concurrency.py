@@ -51,3 +51,12 @@ class TestReceiptConcurrency(TransactionCase):
             self.assertEqual(cr.fetchall(),[(1,),(2,)])
             cr.execute("SELECT count(*) FROM gt_fba_import_batch WHERE shipment_id=%s AND state='applied'",[f['shipment']])
             self.assertEqual(cr.fetchone()[0],1)
+
+    def test_concurrent_same_batch_retry(self):
+        f=self.fixture()
+        apply=lambda env:env['gt.fba.import.batch'].browse(f['batches'][0]).action_apply()
+        result=self._race(f,[apply,apply])
+        self.assertEqual([r[0] for r in result],['committed','committed'])
+        with self.registry._db.cursor() as cr:
+            cr.execute('SELECT receipt_version FROM gt_fba_shipment WHERE id=%s',[f['shipment']])
+            self.assertEqual(cr.fetchone()[0],1)

@@ -1,6 +1,7 @@
 import base64
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -207,11 +208,12 @@ class TestReceipts(FbaCase):
 
     def test_profile_and_parent_authorization(self):
         b=self.batch()
+        line,attachment=b.line_ids,b.attachment_id
         # The native Odoo 20 access operator also honors shipment restrictions
         # stricter than the baseline company rule.
         self.env['ir.access'].create({'name':'Test restricted shipment','model_id':self.env['ir.model']._get_id('gt.fba.shipment'),
             'operation':'r','domain':"[('id', '!=', %s)]"%self.s.id})
-        for record,names in ((b,['name']),(b.line_ids,['raw_data']),(b.attachment_id,['raw'])):
+        for record,names in ((b,['name']),(line,['raw_data']),(attachment,['raw'])):
             with self.assertRaises(AccessError):record.with_user(self.operator).read(names)
 
     def test_import_profile_manager_only(self):
@@ -233,6 +235,13 @@ class TestReceipts(FbaCase):
         a=self.batch();a.action_apply();b=self.batch(rows=[self.row(qty=-1)],asof='2026-11-02 12:00:00')
         with self.assertRaises(UserError):b.action_apply()
         self.assertEqual(self.s.effective_receipt_id,a);self.assertEqual(a.state,'applied')
+        eligible=self.batch(qty=9,asof='2026-11-02 12:00:00')
+        # Inject a failure after the old observation has been superseded to
+        # exercise savepoint rollback of partially executed activation.
+        with patch.object(type(self.s),'_activate_receipt',side_effect=UserError('Injected activation failure')):
+            with self.assertRaises(UserError):eligible.action_apply()
+        self.assertEqual(self.s.effective_receipt_id,a);self.assertEqual(a.state,'applied')
+        self.assertEqual(eligible.state,'ready');self.assertEqual(eligible.snapshot_version,0)
 
     def test_T48_immutable(self):
         a,b=self.two_snapshots()

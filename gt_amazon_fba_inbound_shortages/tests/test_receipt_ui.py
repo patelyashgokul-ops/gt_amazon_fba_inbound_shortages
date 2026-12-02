@@ -37,10 +37,10 @@ class TestReceiptUI(FbaCase, HttpCase):
             (await waitFor(()=>document.querySelector('button[name="action_preview"]'))).click();
             await new Promise(r=>setTimeout(r,1000));
             console.log('After preview click: '+document.body.innerText.slice(-2200));
-            await waitFor(()=>document.body.innerText.includes('Receipt Lines') && document.body.innerText.includes('Preview only'));
+            await waitFor(()=>document.body.innerText.includes('Receipt Lines') && document.querySelector('.o_arrow_button_current')?.innerText.includes('Parsed'));
             console.log('Browser uploaded real file; preview rendered without activation');
             document.querySelector('button[name="action_validate"]').click();
-            await waitFor(()=>document.body.innerText.includes('Validation passed'));
+            await waitFor(()=>document.querySelector('.o_arrow_button_current')?.innerText.includes('Ready'));
             (await waitFor(()=>document.querySelector('button[name="action_apply"]'))).click();
             await waitFor(()=>document.querySelector('.o_arrow_button_current')?.innerText.includes('Applied'));
             console.log('Browser receipt upload, preview, validate and application succeeded');
