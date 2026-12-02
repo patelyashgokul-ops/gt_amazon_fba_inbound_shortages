@@ -238,7 +238,7 @@ class TestPhase1(FbaCase):
 
     def test_private_attachments(self):
         s=self.shipment();model=self.menv['ir.attachment']
-        vals={'name':'private evidence','res_model':s._name,'res_id':s.id,'datas':'dGVzdA=='}
+        vals={'name':'private evidence','res_model':s._name,'res_id':s.id,'raw':b'test'}
         a=model.create(vals)
         for update in [{'public':True},{'access_token':'share'},{'res_id':self.shipment().id}]:
             with self.assertRaises(AccessError):a.write(update)

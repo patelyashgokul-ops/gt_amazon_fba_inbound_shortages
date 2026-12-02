@@ -8,12 +8,12 @@ PREFIX = 'gt_amazon_fba_inbound_shortages.'
 
 def manager(env):
     if not env.su and not env.user.has_group(PREFIX + 'group_manager'):
-        raise AccessError(_('An authorized FBA manager is required.'))
+        raise AccessError(env._('An authorized FBA manager is required.'))
 
 
 def whole(value, label='Quantity', positive=True):
     if not math.isfinite(value) or (value <= 0 if positive else value < 0) or abs(value - round(value)) > 1e-7:
-        raise ValidationError(_('%s must be a %s whole number.', label, 'positive' if positive else 'nonnegative'))
+        raise ValidationError('%s must be a %s whole number.' % (label, 'positive' if positive else 'nonnegative'))
 
 
 def trimmed(vals, names):
