@@ -80,3 +80,9 @@ runners, source verification, requirements traceability, logs and the Phase 1
 handover are preserved under .test/. The runner accepts only dedicated database
 names beginning ``gt_fba_p01_``. Real concurrency tests use independent committed
 synthetic fixtures, so always run them on disposable test databases.
+
+Phase 3 reconciliation
+----------------------
+See PHASE3.rst for deterministic SKU reconciliation, unknown receipt coverage,
+frozen-cost exposure, versioned status and investigation reviews, operational
+views, and the Phase 4/5 integration contracts. Execution evidence is in .test/.
