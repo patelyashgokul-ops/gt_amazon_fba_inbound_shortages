@@ -20,3 +20,6 @@ access_carton_auditor,carton auditor,gt.fba.carton,group_auditor,r,
 access_carton_line_operator,carton_line operator,gt.fba.carton.line,group_operator,crud,
 access_carton_line_manager,carton_line manager,gt.fba.carton.line,group_manager,crud,
 access_carton_line_auditor,carton_line auditor,gt.fba.carton.line,group_auditor,r,
+access_fba_auditor_stock_picking,FBA auditor linked stock.picking,stock.picking,group_auditor,r,"[('fba_source_ids.shipment_id.company_id', 'in', company_ids)]"
+access_fba_auditor_stock_move,FBA auditor linked stock.move,stock.move,group_auditor,r,"[('picking_id.fba_source_ids.shipment_id.company_id', 'in', company_ids)]"
+access_fba_auditor_stock_move_line,FBA auditor linked stock.move.line,stock.move.line,group_auditor,r,"[('picking_id.fba_source_ids.shipment_id.company_id', 'in', company_ids)]"

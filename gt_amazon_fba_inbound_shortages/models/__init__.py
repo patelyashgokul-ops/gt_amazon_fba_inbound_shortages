@@ -1,1 +1,1 @@
-from . import common, configuration, shipment, packing, attachment
+from . import common, configuration, shipment, packing, attachment, stock
