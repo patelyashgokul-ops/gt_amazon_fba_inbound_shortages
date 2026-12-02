@@ -146,3 +146,44 @@ class TestRecoveryOperations(FbaCase):
             'name': fields.Date.today(), 'rate': 0.25})
         self.assertEqual(r.company_amount, frozen)
         self.assert_blocked(AccessError, lambda: r.write({'exchange_rate': 99}))
+    def test_missing_exchange_rate_and_role_boundaries(self):
+        c = self.submitted()
+        cur = self.env['res.currency'].create({'name': 'XZQ', 'symbol': 'SYNTHETIC', 'rounding': 0.01})
+        r = self.recovery(c)
+        r.write({'currency_id': cur.id})
+        r.action_submit_for_verification(); r.action_verify_recovery()
+        self.assert_blocked(UserError, r.action_post_recovery)
+        self.assertEqual((r.state, c.actual_net_cash, c.total_recovered_units), ('verified', 0, 0))
+        self.assert_blocked(AccessError, lambda: self.menv['gt.fba.recovery'].with_user(self.auditor).create({
+            'claim_id': c.id, 'recovery_type': 'cash', 'external_reference': 'FORGED', 'source': 'SYNTHETIC', 'amount': 1}))
+        self.assert_blocked(AccessError, lambda: r.with_user(self.operator).action_post_recovery())
+        self.assert_blocked(AccessError, lambda: r.with_user(self.operator).action_reverse_recovery())
+        self.assert_blocked(AccessError, lambda: r.line_ids.with_user(self.auditor).write({'quantity': 0}))
+        self.assert_blocked(AccessError, lambda: self.decision(c, 'unrecovered').with_user(self.operator).action_execute())
+
+    def test_cash_only_reversal_and_closed_resolution_review(self):
+        c = self.submitted()
+        p = self.recovery(c, qty=2, amount=8)
+        self.post(p)
+        self.decision(c, 'recovered').action_execute()
+        reverse = self.menv['gt.fba.recovery'].create({'claim_id': c.id, 'recovery_type': 'cash_reverse',
+            'amount': 3, 'currency_id': c.currency_id.id, 'external_reference': 'SYNTHETIC-MONEY-ONLY',
+            'source': 'SYNTHETIC cash clawback, no unit evidence', 'reversal_of_id': p.id,
+            'reversal_reason': 'SYNTHETIC amount-only clawback', 'evidence_ids': [Command.set(c.evidence_ids.ids)]})
+        self.post(reverse)
+        self.assertEqual((c.actual_net_cash, c.total_recovered_units, c.recovery_resolution), (5, 2, 'review'))
+        self.assertTrue(c.pending_conflict_count)
+        self.assert_blocked(UserError, self.decision(c, 'recovered').action_execute)
+
+    def test_manager_self_review_policy_and_source_security(self):
+        c = self.submitted()
+        r = self.recovery(c)
+        self.account.write({'recovery_allow_self_approval': False})
+        r.action_submit_for_verification()
+        self.assert_blocked(UserError, r.action_verify_recovery)
+        self.account.write({'recovery_allow_self_approval': True})
+        r.action_verify_recovery(); r.action_post_recovery()
+        self.assert_blocked(AccessError, lambda: c.write({'recovery_resolution': 'recovered'}))
+        self.assert_blocked(AccessError, lambda: r.with_context(default_state='posted', fba_internal=True).write({'company_amount': 999}))
+        self.assert_blocked(AccessError, lambda: self.menv['gt.fba.recovery.line'].create({'recovery_id': r.id,
+            'identity': c.line_ids.identity, 'quantity': 1, 'ledger_units': 999, 'explanation': 'FORGED', 'source_line_reference': 'FORGED'}))
