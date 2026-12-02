@@ -201,6 +201,13 @@ class TestClaims(FbaCase):
         replacement=self.evidence(c,e.category,supersedes_id=e.id)
         self.assertEqual(bytes(e.attachment_id.raw),('SYNTHETIC TEST DATA ONLY\n'+e.category).encode())
         self.assertEqual(c.state,'evidence_pending'); self.assertEqual(rev.status,'withdrawn')
+        self.assert_blocked(UserError,c.action_submit_for_review)
+        replacement.action_verify_evidence()
+        req=c.checklist_ids.filtered(lambda r:e in r.evidence_ids)
+        req.write({'evidence_ids':[Command.set(replacement.ids)]});req.action_verify_requirement()
+        c.action_submit_for_review();c.action_approve_claim()
+        self.assertIn(replacement,c.revision_id.evidence_ids);self.assertNotIn(e,c.revision_id.evidence_ids)
+        self.assertIn(e,rev.evidence_ids)
 
     def test_T52_T59_T58_approval_revision(self):
         c=self.approved(); r=c.revision_id; c.action_approve_claim()

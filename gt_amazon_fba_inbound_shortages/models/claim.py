@@ -296,7 +296,7 @@ class Claim(models.Model):
             'snapshot': snapshot, 'fingerprint': digest(canonical(snapshot).encode()),
             'approved_qty': self.approved_qty, 'cost_basis': self.cost_basis, 'currency_id': self.currency_id.id,
             'approved_by': self.env.uid, 'approved_at': fields.Datetime.now(), 'status': 'approved',
-            'evidence_ids': [Command.set(self.evidence_ids.filtered(lambda e: e.status == 'verified' and e.external_share and not e.confidential).ids)]})
+            'evidence_ids': [Command.set(self._submission_evidence().ids)]})
         self._put({'state': 'approved', 'revision_id': rev.id, 'approved_at': rev.approved_at, 'approved_by': self.env.uid})
         self._close_activities('manager-review')
         self._event('approved', 'Internal approval revision %s; no Amazon acceptance or financial recovery.' % rev.number)
@@ -322,7 +322,14 @@ class Claim(models.Model):
             'approved_by': self.env.user.name, 'approval_date': str(fields.Datetime.now()),
             'lines': [l._snapshot() for l in self.line_ids.sorted('identity')],
             'checklist': [r._snapshot() for r in self.checklist_ids],
-            'evidence': [e._snapshot() for e in self.evidence_ids if e.status == 'verified' and e.external_share and not e.confidential]}
+            'evidence': [e._snapshot() for e in self._submission_evidence()]}
+
+    def _submission_evidence(self):
+        self.ensure_one()
+        # Keep approved original bytes immutable while excluding replaced versions
+        # from newly approved packages. Historical revision references stay intact.
+        replaced = self.evidence_ids.filtered(lambda e: e.status != 'rejected').supersedes_id
+        return self.evidence_ids.filtered(lambda e: e.status == 'verified' and e.external_share and not e.confidential and e not in replaced)
 
     def _withdraw(self):
         if self.revision_id and self.revision_id.status == 'approved':

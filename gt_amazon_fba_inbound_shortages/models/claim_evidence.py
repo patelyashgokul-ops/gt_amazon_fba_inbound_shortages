@@ -75,6 +75,9 @@ class Evidence(models.Model):
                 'company_id': record.company_id.id, 'public': False})
             record._put({'attachment_id': attachment.id})
             record._validate_scope()
+            if record.supersedes_id:
+                affected = claim.checklist_ids.filtered(lambda r: record.supersedes_id in r.evidence_ids)
+                affected._update({'status': 'pending', 'reviewed_by': False, 'review_reference': False})
             if claim.state in ('approved', 'review') and not claim.submitted_revision_id:
                 claim._withdraw()
                 claim._put({'state': 'evidence_pending'})
@@ -238,6 +241,8 @@ class Checklist(models.Model):
             if (r.line_id and r.line_id.claim_id != r.claim_id) or (r.carton_id and r.carton_id.shipment_id != r.claim_id.shipment_id):
                 raise ValidationError(_('Checklist scope belongs to another claim.'))
             for e in r.evidence_ids:
+                if r.claim_id.evidence_ids.filtered(lambda replacement: replacement.supersedes_id == e and replacement.status != 'rejected'):
+                    raise ValidationError(_('A replacement document is pending or current. Verify and link its current version to this requirement.'))
                 if e.claim_id != r.claim_id or e.category != r.category or not e.external_share or e.confidential:
                     raise ValidationError(_('Use relevant evidence of the accepted category explicitly authorized for submission.'))
                 if r.scope == 'sku' and r.line_id not in e.line_ids or r.scope == 'carton' and r.carton_id not in e.carton_ids:
