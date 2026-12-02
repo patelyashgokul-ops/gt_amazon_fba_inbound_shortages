@@ -409,7 +409,8 @@ class Claim(models.Model):
                 self._withdraw()
                 self._put({'state': 'investigating'})
                 self._close_activities('manager-review')
-        self._event('source', 'Current reconciliation changed to version %s. Submitted quantities remain unchanged.' % self.shipment_id.current_reconciliation_id.version)
+        comparison = self.shipment_id.current_reconciliation_id.comparison(self.reconciliation_id.id)
+        self._event('source', 'Current source changed; submitted facts remain unchanged. ' + canonical(comparison))
 
     def action_refresh_claim_from_reconciliation(self):
         self.ensure_one()

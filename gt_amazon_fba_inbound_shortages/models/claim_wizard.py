@@ -68,6 +68,10 @@ class ClaimWizard(models.TransientModel):
             status = 'additional' if operation == 'additional' else self.external_status
             if status not in dict(EXTERNAL) or status == 'none':
                 raise UserError(_('Choose the manually observed external status.'))
+            if c.external_status in ('rejected', 'closed') and status in ('open', 'review', 'additional'):
+                manager(self.env)
+                if c.policy_id.verification != 'verified' or not self.evidence_id or self.evidence_id.status != 'verified':
+                    raise UserError(_('Reopening an existing external case requires documented manager policy review and verified supporting correspondence.'))
             if status in ('approved', 'partial', 'rejected', 'closed'):
                 manager(self.env)
                 if not self.evidence_id or self.evidence_id.category != 'correspondence' or self.evidence_id.status != 'verified':
@@ -94,6 +98,7 @@ class ClaimWizard(models.TransientModel):
             if not c.submitted_revision_id or not c.material_changes:
                 raise UserError(_('There is no submitted case source change to review.'))
             current = c.shipment_id.current_reconciliation_id
+            c.shipment_id._validate_frozen_basis()
             if current.coverage_status != 'complete' or not current.status_verified or current.amazon_status != 'closed':
                 raise UserError(_('Review the exact current complete receipt and verified receiving status first.'))
             c._event('source', 'Manager reviewed material change against preserved submitted revision: %s' % self.reason)
