@@ -247,7 +247,7 @@ class TestReconciliation(FbaCase):
         self.assertEqual(s.latest_complete_reconciliation_id.id,False)
 
     def test_T53_operator_reconcile(self):
-        self.apply();action=self.s.with_user(self.operator).action_reconcile_current_receipt();self.assertEqual(action['res_id'],self.s.current_reconciliation_id.id)
+        self.apply();action=self.s.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_reconcile_current_receipt();self.assertEqual(action['res_id'],self.s.current_reconciliation_id.id)
 
     def test_T54_manager_access(self):
         r=self.closed();self.review(r);self.assertTrue(r.with_user(self.manager).read(['review_id']))

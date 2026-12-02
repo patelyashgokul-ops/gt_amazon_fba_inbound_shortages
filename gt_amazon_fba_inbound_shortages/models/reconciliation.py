@@ -105,6 +105,9 @@ class Reconciliation(models.Model):
     shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
     overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
     unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
+    shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
+    overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
+    unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
     review_ids = fields.One2many('gt.fba.investigation.review', 'reconciliation_id')
     review_id = fields.Many2one('gt.fba.investigation.review', string='Latest manager decision', ondelete='restrict')
     review_age = fields.Integer(compute='_age')
@@ -291,6 +294,7 @@ class ReconciliationLine(models.Model):
     unreported = fields.Boolean()
     unit_cost = fields.Float(digits='Product Price')
     cost_verified = fields.Boolean()
+    cost_available = fields.Boolean()
     cost_source = fields.Char()
     cost_capture_date = fields.Char()
     exposure = fields.Monetary(string='Known estimated shortage exposure')
@@ -302,13 +306,20 @@ class ReconciliationLine(models.Model):
     variance_display = fields.Char(compute='_display_received')
 
     dispatched_qty = fields.Integer(readonly=True)
-    received_qty = fields.Integer(readonly=True)
+    received_qty = fields.Integer(readonly=True, string='Known received units')
     matched_qty = fields.Integer(readonly=True)
     variance = fields.Integer(readonly=True)
     shortage_qty = fields.Integer(readonly=True)
     overage_qty = fields.Integer(readonly=True)
 
     _identity_unique = models.Constraint('UNIQUE(reconciliation_id, canonical_identity)', 'Duplicate reconciliation identity.')
+
+    def _read_group(self, domain, groupby=(), aggregates=(), having=(), offset=0, limit=None, order=None):
+        if any(a.split(':')[0] in ('exposure', 'unit_cost') for a in aggregates):
+            companies = self.search(domain).company_id
+            if len(companies) > 1:
+                raise UserError(_('Monetary analysis must be restricted to one company and its currency.'))
+        return super()._read_group(domain, groupby, aggregates, having, offset, limit, order)
 
     @api.depends('received_known', 'received_qty', 'variance')
     def _display_received(self):
@@ -480,7 +491,11 @@ class ReconciliationShipment(models.Model):
                 explanation='Not Reported: variance, shortage and exposure are unknown.' if row['received_qty'] is None else
                     'Whole sellable units: variance = dispatch - received; matched = min; shortage = max(variance, 0); overage = max(-variance, 0). Exposure uses rounded frozen cost; no cross-SKU offsets.')
             values.append(value)
-        totals = engine.totals(values, self.currency_id.round)
+        try:
+            totals = engine.totals(values, self.currency_id.round)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        totals['frozen_dispatch_cost'] = self.snapshot['total_cost']
         coverage = 'complete' if batch.coverage_status == 'complete' and not totals['unreported_identity_count'] else 'incomplete'
         previous = self.current_reconciliation_id
         version = max(self.reconciliation_ids.mapped('version'), default=0) + 1

@@ -27,7 +27,7 @@ def compare(dispatched, received, cost, verified, rounding):
                 shortage_qty=shortage, overage_qty=overage,
                 unexpected=not d and known, unreported=not known,
                 explicit_zero=known and r == 0, classification=classification,
-                cost_verified=cost_known, unit_cost=cost if cost_known else 0,
+                cost_verified=cost_known, unit_cost=cost if cost is not None else 0, cost_available=cost is not None,
                 exposure_available=known and (not shortage or cost_known),
                 exposure=rounding(shortage * cost) if known and shortage and cost_known else 0)
 
@@ -57,8 +57,8 @@ def totals(lines, rounding):
     available = [l for l in dispatched if l['exposure_available']]
     result['exposure_completeness'] = ('complete' if len(available) == len(dispatched) else 'partial' if available else 'unavailable')
     result['cost_complete'] = all(l['cost_verified'] for l in dispatched)
-    assert d == result['matched_units'] + result['shortage_units'] + result['unreported_units']
-    assert result['received_units'] == result['matched_units'] + result['overage_units']
+    if d != result['matched_units'] + result['shortage_units'] + result['unreported_units'] or result['received_units'] != result['matched_units'] + result['overage_units']:
+        raise ValueError('Reconciliation quantity invariants failed.')
     return result
 
 

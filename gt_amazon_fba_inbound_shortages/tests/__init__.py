@@ -5,3 +5,6 @@ from . import test_receipt_parser, test_receipts
 from . import test_receipt_concurrency
 from . import test_receipt_ui
 from . import test_reconciliation
+from . import test_reconciliation_concurrency
+from . import test_reconciliation_demo
+from . import test_reconciliation_ui
