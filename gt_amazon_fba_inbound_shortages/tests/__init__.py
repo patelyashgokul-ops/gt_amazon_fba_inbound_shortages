@@ -10,3 +10,4 @@ from . import test_reconciliation_demo
 from . import test_reconciliation_ui
 from . import test_claims
 from . import test_claim_concurrency
+from . import test_claim_ui
