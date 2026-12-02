@@ -127,7 +127,7 @@ class Dashboard(models.AbstractModel):
                 rows.append({'id': r.id, 'name': r.display_name, 'detail': detail})
             tables.append({'key': key, 'title': title, 'model': model._name, 'rows': rows})
         return {'company': company.name, 'currency': company.currency_id.name, 'company_id': company.id, 'cards': cards, 'charts': charts, 'tables': tables,
-            'companies': self.env.companies.read(['name']), 'accounts': self.env['gt.fba.account'].search_read([('company_id', '=', company.id)], ['name'], limit=500),
+            'companies': self.env.companies.read(['name']), 'users': self.env['res.users'].search_read([('company_ids', 'in', [company.id]), ('share', '=', False)], ['name'], limit=200), 'accounts': self.env['gt.fba.account'].search_read([('company_id', '=', company.id)], ['name'], limit=500),
             'basis': 'Shipments: dispatch dates. Claims and recovery quantities: claim creation dates, lifetime effective recovery. Cash: transaction dates. Current exposure: latest reconciliation only. Incomplete coverage is provisional; metrics are internal analysis.'}
 
     @api.model

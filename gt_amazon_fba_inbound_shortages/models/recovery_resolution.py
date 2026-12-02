@@ -454,5 +454,9 @@ class RecoveryNewCompany(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         companies = super().create(vals_list)
-        self.env['gt.fba.recovery']._ensure_company_sequences(companies)
+        # Sequence provisioning is configuration only, scoped to companies whose
+        # creation was authorized by the standard res.company ACL. No business sudo.
+        for company in companies:
+            self.env['ir.sequence'].sudo().create({'name': 'FBA Recovery - %s' % company.name,
+                'code': 'gt.fba.recovery', 'company_id': company.id, 'prefix': 'FBA-RCV-', 'padding': 5})
         return companies

@@ -18,8 +18,23 @@ class TestRecoveryUI(FbaCase, HttpCase):
           await wait(()=>document.querySelectorAll('.gt_card').length>20);
           if(document.querySelector('.gt_fba_dashboard .alert-danger'))throw new Error(document.body.innerText);
           const reset=Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Reset filters'));
-          reset.click();await wait(()=>!document.querySelector('.gt_fba_dashboard [role="status"]'));
+          reset.click();await new Promise(r=>setTimeout(r,250));await wait(()=>!document.querySelector('.gt_fba_dashboard [role="status"]'));
           if(document.querySelectorAll('.gt_charts article').length!==5)throw new Error('Missing five live charts');
+          // Delay one genuinely unauthorized response, then issue a newer reset.
+          // The old response must not replace the newer successful dashboard.
+          const originalSend=XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.send=function(body){
+            if(typeof body==='string' && body.includes('SYNTHETIC-STALE')){
+              setTimeout(()=>originalSend.call(this,body),400);return;
+            }return originalSend.call(this,body);
+          };
+          const market=document.querySelector('.gt_filters input[name="marketplace"]');
+          market.value='SYNTHETIC-STALE';market.dispatchEvent(new Event('change',{bubbles:true}));
+          reset.click();await new Promise(r=>setTimeout(r,1200));
+          XMLHttpRequest.prototype.send=originalSend;
+          await wait(()=>!document.querySelector('.gt_fba_dashboard [role="status"]'));
+          if(document.querySelector('.gt_fba_dashboard .alert-danger'))throw new Error('Stale response overwrote the dashboard');
+
           if(document.querySelector('.gt_fba_dashboard').scrollWidth>document.querySelector('.gt_fba_dashboard').clientWidth+5)throw new Error('Dashboard overflows viewport');
           console.log('test successful');
         })();'''
