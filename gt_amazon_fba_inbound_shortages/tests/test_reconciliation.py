@@ -372,3 +372,9 @@ class TestReconciliation(FbaCase):
         with self.assertRaises(ValidationError):
             self.menv['gt.fba.import.resolution'].create({'line_id':b.line_ids.id,'company_id':self.company.id,
                 'product_id':self.product.id,'shipment_line_id':self.dispatch.id,'reason':'Attempt to merge separate identity'})
+    def test_zero_denominators_and_invalid_cost(self):
+        result=engine.totals([],self.company.currency_id.round)
+        for field in ('dispatch_unit_coverage_pct','sku_coverage_pct','matched_dispatch_pct','known_shortage_pct','sku_matching_pct'):
+            self.assertEqual(result[field],0)
+        for value in (-1,float('nan'),float('inf')):
+            with self.assertRaises(ValueError):engine.compare(10,8,value,True,self.company.currency_id.round)

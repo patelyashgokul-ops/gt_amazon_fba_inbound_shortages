@@ -215,7 +215,8 @@ class Reconciliation(models.Model):
         for identity in sorted(old.keys() | new.keys()):
             a, b = old.get(identity), new.get(identity)
             known = bool(a and b and a.received_known and b.received_known)
-            rows.append({'identity': identity, 'previous_received': a.received_qty if a and a.received_known else None,
+            rows.append({'identity': identity, 'merchant_sku': (b or a).merchant_sku,
+                'fnsku': (b or a).fnsku, 'product_id': (b or a).product_id.id, 'previous_received': a.received_qty if a and a.received_known else None,
                 'current_received': b.received_qty if b and b.received_known else None,
                 'previous_shortage': a.shortage_qty if a and a.received_known else None,
                 'current_shortage': b.shortage_qty if b and b.received_known else None,
