@@ -1,0 +1,10 @@
+id,name,model_id,group_id:id,operation,domain
+access_p5_recovery_operator,recovery operator,gt.fba.recovery,group_operator,crud,
+access_p5_recovery_manager,recovery manager,gt.fba.recovery,group_manager,crud,
+access_p5_recovery_auditor,recovery auditor,gt.fba.recovery,group_auditor,r,
+access_p5_recovery_line_operator,recovery.line operator,gt.fba.recovery.line,group_operator,crud,
+access_p5_recovery_line_manager,recovery.line manager,gt.fba.recovery.line,group_manager,crud,
+access_p5_recovery_line_auditor,recovery.line auditor,gt.fba.recovery.line,group_auditor,r,
+access_p5_recovery_event_operator,recovery.event operator,gt.fba.recovery.event,group_operator,crud,
+access_p5_recovery_event_manager,recovery.event manager,gt.fba.recovery.event,group_manager,crud,
+access_p5_recovery_event_auditor,recovery.event auditor,gt.fba.recovery.event,group_auditor,r,
