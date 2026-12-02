@@ -146,9 +146,22 @@ class TestReconciliation(FbaCase):
         r=self.partial();self.assertEqual(r.exposure_completeness,'partial');self.assertEqual(r.line_ids.filtered('unreported').exposure,0)
 
     def test_T27_currency_reporting(self):
+        a=self.apply()
+        self.other.currency_id=self.env.ref('base.EUR')
+        account=self.make_account('Synthetic EUR seller',company=self.other,warehouse=self.other_warehouse)
+        mapping=self.make_mapping(self.product,'EUR-SKU',account=account)
+        shipment=self.shipment(account=account,warehouse_id=self.other_warehouse.id)
+        line=self.line(shipment,10,mapping=mapping);self.pack(line)
+        self.approve(shipment);shipment.action_prepare_dispatch();shipment.action_freeze_dispatch()
+        profile=self.menv['gt.fba.import.profile'].create({'name':'Synthetic EUR profile','company_id':self.other.id})
+        b=self.batch(shipment=shipment,profile=profile,rows=[(shipment.amazon_shipment_id,'EUR-SKU','',8)])
+        b.action_apply();r=shipment.current_reconciliation_id
+        self.assertNotEqual(a.currency_id,r.currency_id)
+        model=self.menv['gt.fba.reconciliation.line']
+        with self.assertRaises(UserError):model._read_group([('reconciliation_id','in',(a|r).ids)],[],['exposure:sum'])
+        self.assertEqual(model._read_group([('reconciliation_id','=',r.id)],[],['exposure:sum']),[(10,)])
         action=self.env.ref(PREFIX+'action_shortage_analysis');self.assertIn('company_id',action.domain)
         self.assertIn('allowed_company_ids',action.domain)
-        view=self.env.ref(PREFIX+'shortage_analysis_pivot');self.assertIn('currency_id',view.arch_db)
 
     def test_T28_provisional(self):
         self.status('receiving');self.assertEqual(self.apply().classification,'provisional')

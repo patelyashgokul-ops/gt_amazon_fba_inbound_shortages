@@ -33,6 +33,12 @@ class Immutable(models.AbstractModel):
     def unlink(self):
         raise AccessError(_('Analytical and review history cannot be deleted.'))
 
+    def _read_group(self, domain, groupby=(), aggregates=(), having=(), offset=0, limit=None, order=None):
+        if any(self._fields.get(a.split(':')[0]) and self._fields[a.split(':')[0]].type == 'monetary' for a in aggregates):
+            if len(self.search(domain).company_id) > 1:
+                raise UserError(_('Monetary analysis must be restricted to one company and its currency.'))
+        return super()._read_group(domain, groupby, aggregates, having, offset, limit, order)
+
     def _insert(self, vals):
         operator(self.env)
         return super(Immutable, clean_defaults(self)).create(vals)
@@ -292,7 +298,7 @@ class ReconciliationLine(models.Model):
     explicit_zero = fields.Boolean()
     unexpected = fields.Boolean()
     unreported = fields.Boolean()
-    unit_cost = fields.Float(digits='Product Price')
+    unit_cost = fields.Float(digits='Product Price', aggregator=False)
     cost_verified = fields.Boolean()
     cost_available = fields.Boolean()
     cost_source = fields.Char()
@@ -313,13 +319,6 @@ class ReconciliationLine(models.Model):
     overage_qty = fields.Integer(readonly=True)
 
     _identity_unique = models.Constraint('UNIQUE(reconciliation_id, canonical_identity)', 'Duplicate reconciliation identity.')
-
-    def _read_group(self, domain, groupby=(), aggregates=(), having=(), offset=0, limit=None, order=None):
-        if any(a.split(':')[0] in ('exposure', 'unit_cost') for a in aggregates):
-            companies = self.search(domain).company_id
-            if len(companies) > 1:
-                raise UserError(_('Monetary analysis must be restricted to one company and its currency.'))
-        return super()._read_group(domain, groupby, aggregates, having, offset, limit, order)
 
     @api.depends('received_known', 'received_qty', 'variance')
     def _display_received(self):
