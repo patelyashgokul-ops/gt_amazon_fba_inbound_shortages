@@ -149,6 +149,7 @@ class TestReconciliation(FbaCase):
     def test_T27_currency_reporting(self):
         a=self.apply()
         self.other.currency_id=self.env.ref('base.EUR')
+        self.product.with_company(self.other).standard_price=5
         account=self.make_account('Synthetic EUR seller',company=self.other,warehouse=self.other_warehouse)
         mapping=self.make_mapping(self.product,'EUR-SKU',account=account)
         shipment=self.shipment(account=account,warehouse_id=self.other_warehouse.id)
