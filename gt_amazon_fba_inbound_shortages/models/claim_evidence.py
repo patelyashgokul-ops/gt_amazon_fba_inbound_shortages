@@ -153,6 +153,9 @@ class Evidence(models.Model):
         manager(self.env)
         self.claim_id._lock()
         for e in self:
+            if e.status == 'verified':
+                e._verify_integrity()
+                continue
             if e.status != 'pending':
                 raise UserError(_('Only pending evidence can be verified.'))
             e._verify_integrity()

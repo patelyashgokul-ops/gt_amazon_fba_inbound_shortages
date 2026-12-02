@@ -263,6 +263,10 @@ class Claim(models.Model):
 
     def action_submit_for_review(self):
         self.ensure_one()
+        self._lock()
+        if self.state == 'review':
+            self._review_ready()
+            return True
         self._editable()
         self._review_ready()
         if not self.manager_id or not self.manager_id.has_group('gt_amazon_fba_inbound_shortages.group_manager'):
@@ -276,6 +280,7 @@ class Claim(models.Model):
         self.ensure_one()
         self._lock()
         if self.state == 'approved':
+            self._review_ready()
             return True
         if self.state != 'review':
             raise UserError(_('Only a claim ready for review can be approved.'))
@@ -484,6 +489,8 @@ class Claim(models.Model):
         manager(self.env)
         self.ensure_one()
         self._lock()
+        if self.submitted_revision_id and case_id == self.case_id and fields.Date.to_date(date) == self.submission_date:
+            return True
         if self.state != 'approved' or not self.revision_id or self.revision_id.status != 'approved' or self.submitted_revision_id:
             raise UserError(_('A current approved unsubmitted revision is required.'))
         self._source_ready()

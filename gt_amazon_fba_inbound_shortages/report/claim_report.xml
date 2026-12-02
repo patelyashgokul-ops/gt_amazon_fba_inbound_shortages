@@ -35,6 +35,7 @@
             <h1>Amazon FBA Inbound Shortage — Claim Summary</h1>
             <p t-if="s.get('package_kind') == 'supplement'"><strong>SUPPLEMENTAL EVIDENCE ONLY</strong> · Existing case <span t-out="s.get('case_id')"/> · Baseline revision R<span t-out="s.get('baseline_revision')"/>. Original submitted shortage quantities are shown for reference.</p>
             <div t-if="o.status in ('withdrawn','superseded')" style="border:2px solid #a64b22;padding:8px;font-size:17px">HISTORICAL — WITHDRAWN OR SUPERSEDED INTERNAL APPROVAL</div>
+            <p t-if="o.status == 'submitted'"><strong>HISTORICAL SUBMITTED REVISION</strong> — external submission manually recorded; no Amazon acceptance or financial recovery is implied.</p>
             <table><tbody>
               <tr><td><strong>Seller company</strong><br/><span t-out="s['company']"/></td><td><strong>Claim / revision</strong><br/><span t-out="s['claim']"/> / R<span t-out="o.number"/></td><td><strong>Generated</strong><br/><span t-out="generated_at"/></td></tr>
               <tr><td><strong>Amazon shipment ID</strong><br/><span t-out="s['amazon_shipment_id']"/></td><td><strong>Seller account</strong><br/><span t-out="s['seller']"/></td><td><strong>Marketplace / currency</strong><br/><span t-out="s['marketplace']"/> / <span t-out="s['currency']"/></td></tr>
