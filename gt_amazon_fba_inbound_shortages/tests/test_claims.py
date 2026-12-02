@@ -344,14 +344,17 @@ class TestClaims(FbaCase):
         moves=self.env['stock.move'].search_count([])
         quants=[(q.id,q.quantity,q.reserved_quantity) for q in self.env['stock.quant'].search([])]
         accounting=self.env['account.move'].search_count([]) if 'account.move' in self.env else None
-        before=self.s.receipt_import_ids.ids
-        c=self.approved()
+        c=self.prepare()
         r=c.reconciliation_id; facts=[(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids]
+        receipts=[(b.id,b.raw_checksum,bytes(b.attachment_id.raw)) for b in self.s.receipt_import_ids]
+        self.configure(c);self.complete(c);c.line_ids.write({'approved_qty':2})
+        c.action_submit_for_review();c.action_approve_claim()
         self.assertEqual((self.s.snapshot,self.s.fingerprint),(frozen,fingerprint))
         self.assertEqual(self.env['stock.move'].search_count([]),moves)
         self.assertEqual([(q.id,q.quantity,q.reserved_quantity) for q in self.env['stock.quant'].search([])],quants)
         if accounting is not None:self.assertEqual(self.env['account.move'].search_count([]),accounting)
         self.assertEqual([(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids],facts)
+        self.assertEqual([(b.id,b.raw_checksum,bytes(b.attachment_id.raw)) for b in self.s.receipt_import_ids],receipts)
         self.assertFalse(c.submission_date)
         self.assertFalse(any(k.startswith('gt.fba.recovery') for k in self.env.registry.models))
 
