@@ -257,6 +257,8 @@ class RecoveryLine(models.Model):
     def create(self, vals_list):
         operator(self.env)
         for vals in vals_list:
+            if set(vals) - {'recovery_id', 'company_id', 'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference', 'receipt_id', 'review_id'}:
+                raise AccessError(_('Allocation identity and analytical facts are controlled.'))
             whole(vals.get('quantity', 0), positive=False)
             r = self.env['gt.fba.recovery'].browse(vals['recovery_id'])
             r._lock()
@@ -300,7 +302,7 @@ class RecoveryClaim(models.Model):
         self.ensure_one()
         self._allowed_company()
         totals = {s['identity']: {'submitted': s['approved_qty'], 'cost': s['unit_cost'], 'inventory': 0, 'cash': 0, 'recovered': 0}
-                  for s in self.submitted_revision_id.snapshot.get('lines', [])}
+                  for s in self._effective_baseline()}
         for r in self.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed')):
             for l in r.line_ids:
                 row = totals[l.identity]

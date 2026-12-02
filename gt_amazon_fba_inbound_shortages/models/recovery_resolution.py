@@ -84,17 +84,17 @@ class RecoveryResolution(models.Model):
             c.inventory_cost_equivalent = sum(r['inventory'] * r['cost'] for r in rows)
             c.cash_cost_equivalent = sum(r['cash'] * r['cost'] for r in rows)
             c.unresolved_cost = sum(r['unresolved'] * r['cost'] for r in rows)
-            c.actual_net_cash = sum(r.company_amount * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash'))
+            c.actual_net_cash = sum(r.company_amount * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if (r.recovery_type or '').startswith('cash'))
             c.unallocated_cash = sum(r.company_currency_id.round(r.unallocated_cash * r.exchange_rate) * (-1 if r.recovery_type == 'cash_reverse' else 1)
-                for r in posted if r.recovery_type.startswith('cash'))
+                for r in posted if (r.recovery_type or '').startswith('cash'))
             # Variance only includes allocations with explicitly verified units and cash.
             c.cash_variance = sum((r.company_currency_id.round(l.cash_amount * r.exchange_rate) - l.quantity * l.unit_cost)
-                * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash')
+                * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if (r.recovery_type or '').startswith('cash')
                 for l in r.line_ids if l.quantity and l.cash_amount)
             c.unit_recovery_percentage = 100 * c.total_recovered_units / c.effective_submitted_units if c.effective_submitted_units else 0
             c.pending_conflict_count = len(c.recovery_review_ids.filtered(lambda r: r.state == 'open' and r.kind != 'candidate'))
             c.recovery_count = len(posted)
-            c.reversal_count = len(posted.filtered(lambda r: r.recovery_type.endswith('reverse')))
+            c.reversal_count = len(posted.filtered(lambda r: (r.recovery_type or '').endswith('reverse')))
             c.last_recovery_date = max(posted.mapped('recovery_date'), default=False)
             c.recovery_status = ('conflict' if c.pending_conflict_count or c.recovery_resolution == 'review' else
                 'closed' if c.recovery_resolution == 'unrecovered' else 'full' if c.effective_submitted_units and not c.unresolved_units else
@@ -248,7 +248,7 @@ class ResolutionWizard(models.TransientModel):
             c._recovery_audit('conflict_resolved', self.reason)
         else:
             if self.operation != 'reopen':
-                if c.pending_conflict_count or c.recovery_ids.filtered(lambda r: r.recovery_type.endswith('reverse') and r.state in ('pending', 'verified')):
+                if c.pending_conflict_count or c.recovery_ids.filtered(lambda r: (r.recovery_type or '').endswith('reverse') and r.state in ('pending', 'verified')):
                     raise UserError(_('Resolve material conflicts and pending reversal reviews before closure.'))
                 if self.operation == 'recovered' and (not c.effective_submitted_units or c.unresolved_units):
                     raise UserError(_('All submitted units must be effectively recovered.'))
@@ -293,7 +293,7 @@ class RecoveryExtended(models.Model):
         result = super().action_post_recovery()
         for r in self:
             r.claim_id._recovery_audit('full_reversal' if r.reversal_of_id.state == 'fully_reversed' else 'partial_reversal' if r.reversal_of_id else 'recovery_posted', r.source, r)
-            if r.recovery_type.endswith('reverse'):
+            if (r.recovery_type or '').endswith('reverse'):
                 if r.claim_id.recovery_resolution in ('recovered', 'unrecovered'):
                     r.claim_id._put({'recovery_resolution': 'review'})
                     r.claim_id._recovery_audit('claim_reopened', 'Posted reversal affects a previously closed resolution.', r)
@@ -329,7 +329,7 @@ class RecoveryLineExtended(models.Model):
     @api.depends('quantity', 'cash_amount', 'recovery_id.state', 'recovery_id.exchange_rate')
     def _ledger(self):
         for l in self:
-            sign = -1 if l.recovery_type.endswith('reverse') else 1
+            sign = -1 if (l.recovery_type or '').endswith('reverse') else 1
             posted = l.recovery_id.state in ('posted', 'fully_reversed')
             l.ledger_units = l.quantity * sign if posted else 0
             l.ledger_cost = l.quantity * l.unit_cost * sign if posted else 0
@@ -358,8 +358,8 @@ class RecoveryReporting(models.Model):
     def _cash_ledger(self):
         for r in self:
             posted = r.state in ('posted', 'fully_reversed')
-            cash = r.recovery_type.startswith('cash')
-            sign = -1 if r.recovery_type.endswith('reverse') else 1
+            cash = (r.recovery_type or '').startswith('cash')
+            sign = -1 if (r.recovery_type or '').endswith('reverse') else 1
             r.ledger_gross_cash = r.company_amount if posted and r.recovery_type == 'cash' else 0
             r.ledger_cash_reversal = r.company_amount if posted and r.recovery_type == 'cash_reverse' else 0
             r.ledger_net_cash = r.ledger_gross_cash - r.ledger_cash_reversal
