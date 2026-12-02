@@ -10,6 +10,7 @@ OPERATIONS = [('deadline', 'Verify Policy Anchor and Recalculate Deadline'), ('r
     ('followup', 'Schedule Follow-up'), ('correct_case', 'Correct External Case Identifier'),
     ('material', 'Review Material Source Change'), ('exception', 'Policy-supported Requirement Alternative'),
     ('supplement', 'Record Manual Supplemental Document Submission'),
+    ('link_evidence', 'Link Authorized Source Attachment as Pending Evidence'),
     ('evidence_reject', 'Reject Evidence')]
 
 
@@ -34,6 +35,10 @@ class ClaimWizard(models.TransientModel):
     category = fields.Selection(related='evidence_id.category')
     requested_category = fields.Selection(selection=lambda s: s.env['gt.fba.evidence']._fields['category'].selection)
     historical = fields.Boolean(string='Explicit historical outside-window recording')
+    source_attachment_id = fields.Many2one('ir.attachment')
+    document_title = fields.Char()
+    response_deadline = fields.Date()
+    response_deadline_reference = fields.Text()
 
     @api.constrains('claim_id', 'company_id', 'evidence_id', 'export_id', 'requirement_id')
     def _scope(self):
@@ -50,11 +55,15 @@ class ClaimWizard(models.TransientModel):
         if not self.reason or not self.reason.strip():
             raise UserError(_('Document the reason and provenance.'))
         operation = self.operation
-        if operation not in ('response', 'followup'):
+        if operation not in ('response', 'followup', 'link_evidence'):
             manager(self.env)
         else:
             operator(self.env)
-        if operation == 'deadline':
+        if operation == 'link_evidence':
+            if not self.source_attachment_id or not self.requested_category or not self.document_title:
+                raise UserError(_('Choose an authorized source attachment, document title and evidence category.'))
+            self.env['gt.fba.evidence']._link_authorized_attachment(c, self.source_attachment_id, self.requested_category, self.document_title, self.reason)
+        elif operation == 'deadline':
             c._set_deadline(self.date, self.reason)
         elif operation in ('return', 'reject', 'cancel'):
             c._decision(operation, self.reason)
@@ -88,6 +97,12 @@ class ClaimWizard(models.TransientModel):
                     raise UserError(_('Assign an owner, follow-up date and requested document category.'))
                 self.env['gt.fba.evidence.checklist']._insert({'claim_id': c.id, 'company_id': c.company_id.id,
                     'name': self.reason, 'scope': 'claim', 'mandatory': True, 'category': self.requested_category})
+            if self.response_deadline:
+                manager(self.env)
+                if not self.response_deadline_reference:
+                    raise UserError(_('Document the verified source of the actual external response deadline.'))
+                c._put({'response_deadline': self.response_deadline, 'response_deadline_reference': self.response_deadline_reference})
+                c._activity('response-deadline-%s' % self.response_deadline, 'Manager-verified external response deadline: '+self.response_deadline_reference, self.response_deadline, self.owner_id)
         elif operation == 'correct_case':
             if not c.case_id or not self.case_id or self.case_id != self.case_id.strip():
                 raise UserError(_('Provide the exact corrected case identifier.'))

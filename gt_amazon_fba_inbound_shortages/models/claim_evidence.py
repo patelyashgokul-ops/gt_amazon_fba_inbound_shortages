@@ -29,6 +29,9 @@ class Evidence(models.Model):
     issuer = fields.Char()
     document_reference = fields.Char()
     source = fields.Text(required=True)
+    source_model = fields.Char(readonly=True)
+    source_res_id = fields.Integer(readonly=True)
+    source_attachment_id = fields.Many2one('ir.attachment', readonly=True, ondelete='restrict')
     uploaded_by = fields.Many2one('res.users', readonly=True)
     uploaded_at = fields.Datetime(readonly=True)
     status = fields.Selection([('pending', 'Pending Review'), ('verified', 'Verified'), ('rejected', 'Rejected'), ('superseded', 'Superseded')], default='pending', required=True, readonly=True, tracking=True)
@@ -46,7 +49,7 @@ class Evidence(models.Model):
         result = self.browse()
         for incoming in vals_list:
             vals = dict(incoming)
-            protected = {'name', 'attachment_id', 'mimetype', 'file_size', 'checksum', 'status', 'uploaded_by', 'uploaded_at', 'verified_by', 'verified_at', 'rejection_reason'}
+            protected = {'name', 'attachment_id', 'mimetype', 'file_size', 'checksum', 'status', 'uploaded_by', 'uploaded_at', 'verified_by', 'verified_at', 'rejection_reason', 'source_model', 'source_res_id', 'source_attachment_id'}
             if protected & vals.keys():
                 raise AccessError(_('Evidence identity, file and review facts are controlled.'))
             claim = self.env['gt.fba.claim'].browse(vals['claim_id'])
@@ -56,7 +59,10 @@ class Evidence(models.Model):
             if claim.company_id.id != vals.get('company_id', self.env.company.id):
                 raise AccessError(_('Evidence company must match its claim.'))
             try:
-                data = base64.b64decode(vals.pop('upload', b''), validate=True)
+                encoded = vals.pop('upload', b'')
+                if len(encoded) > (claim.account_id.evidence_max_mb * 1024 * 1024 + 2) // 3 * 4 + 4:
+                    raise ValueError('Encoded evidence exceeds the configured upload size limit.')
+                data = base64.b64decode(encoded, validate=True)
                 mime = document_type(data, vals.get('filename', ''), claim.account_id.evidence_max_mb * 1024 * 1024)
             except (ValueError, TypeError, OSError) as exc:
                 raise ValidationError(str(exc)) from exc
@@ -78,6 +84,24 @@ class Evidence(models.Model):
 
     def _put(self, vals):
         return super().write(vals)
+
+    @api.model
+    def _link_authorized_attachment(self, claim, attachment, category, title, provenance):
+        operator(self.env)
+        claim._lock()
+        attachment.check_access('read')
+        if (not attachment or attachment.public or attachment.res_model not in self.env or not attachment.res_id or
+                attachment.company_id and attachment.company_id != claim.company_id):
+            raise AccessError(_('Use a private authorized source attachment in the claim company.'))
+        parent = self.env[attachment.res_model].browse(attachment.res_id).exists()
+        parent.check_access('read')
+        if not parent or 'company_id' not in parent._fields or parent.company_id != claim.company_id:
+            raise AccessError(_('The source record must belong to the same company.'))
+        evidence = self.create({'company_id': claim.company_id.id, 'claim_id': claim.id, 'category': category,
+            'title': title, 'source': provenance, 'filename': attachment.name,
+            'upload': base64.b64encode(bytes(attachment.raw)), 'external_share': False})
+        evidence._put({'source_model': parent._name, 'source_res_id': parent.id, 'source_attachment_id': attachment.id})
+        return evidence
 
     def write(self, vals):
         operator(self.env)
@@ -161,6 +185,7 @@ class Evidence(models.Model):
     def _snapshot(self):
         return {'id': self.id, 'reference': self.name, 'title': self.title, 'filename': self.filename,
             'category': self.category, 'document_date': str(self.document_date or ''), 'issuer': self.issuer or '',
+            'category_label': dict(CATEGORIES)[self.category],
             'checksum': self.checksum, 'size': self.file_size, 'status': self.status,
             'attachment_id': self.attachment_id.id, 'verified_by': self.verified_by.name,
             'verified_at': str(self.verified_at), 'external_share': self.external_share, 'confidential': self.confidential}

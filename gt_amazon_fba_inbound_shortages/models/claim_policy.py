@@ -78,11 +78,13 @@ class Policy(models.Model):
             # Row-version fence prevents phantom policy selection under REPEATABLE READ.
             self.env.cr.execute('UPDATE res_company SET id=id WHERE id=%s', [company_id])
 
-    @api.constrains('effective_start', 'effective_end', 'earliest_offset', 'latest_offset', 'timezone', 'account_id', 'marketplace_identifier', 'reminder_days')
+    @api.constrains('effective_start', 'effective_end', 'earliest_offset', 'latest_offset', 'timezone', 'account_id', 'marketplace_identifier', 'reminder_days', 'inclusive_start', 'inclusive_end', 'active')
     def _validate_policy(self):
         for p in self:
             if p.earliest_offset < 0 or p.latest_offset < p.earliest_offset or (p.effective_end and p.effective_end < p.effective_start):
                 raise ValidationError(_('Invalid policy date or offset range.'))
+            if p.earliest_offset == p.latest_offset and not (p.inclusive_start and p.inclusive_end):
+                raise ValidationError(_('Exclusive boundaries leave an empty policy window.'))
             try:
                 ZoneInfo(p.timezone)
                 days = [int(x) for x in p.reminder_days.split(',')]

@@ -85,6 +85,8 @@ class Claim(models.Model):
     last_response_date = fields.Date(readonly=True)
     external_status = fields.Selection(EXTERNAL, default='none', readonly=True, tracking=True)
     response_summary = fields.Text(readonly=True)
+    response_deadline = fields.Date(readonly=True)
+    response_deadline_reference = fields.Text(readonly=True)
     state = fields.Selection(STATES, default='draft', readonly=True, required=True, tracking=True, index=True)
     approved_at = fields.Datetime(readonly=True)
     approved_by = fields.Many2one('res.users', readonly=True)
@@ -368,6 +370,9 @@ class Claim(models.Model):
 
     def action_review_policy_alternative(self):
         return self._wizard('exception')
+
+    def action_link_source_attachment(self):
+        return self._wizard('link_evidence')
 
     def _related_action(self, model, ids):
         self.ensure_one()
