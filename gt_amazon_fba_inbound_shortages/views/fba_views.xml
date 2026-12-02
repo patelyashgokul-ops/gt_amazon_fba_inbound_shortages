@@ -1,0 +1,370 @@
+<?xml version='1.0' encoding='utf-8'?>
+<odoo>
+  <record id="account_list" model="ir.ui.view">
+    <field name="name">gt.fba.account.list</field>
+    <field name="model">gt.fba.account</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="name"/>
+        <field name="seller_identifier"/>
+        <field name="country_id"/>
+        <field name="marketplace_identifier"/>
+        <field name="company_id"/>
+        <field name="currency_id"/>
+        <field name="dispatch_type_id"/>
+        <field name="dispatch_location_id"/>
+        <field name="active"/>
+      </list>
+    </field>
+  </record>
+  <record id="account_form" model="ir.ui.view">
+    <field name="name">gt.fba.account.form</field>
+    <field name="model">gt.fba.account</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <field name="name"/>
+            <field name="seller_identifier"/>
+            <field name="country_id"/>
+            <field name="marketplace_identifier"/>
+            <field name="company_id"/>
+            <field name="currency_id"/>
+            <field name="dispatch_type_id"/>
+            <field name="dispatch_location_id"/>
+            <field name="active"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="sku_map_list" model="ir.ui.view">
+    <field name="name">gt.fba.sku.map.list</field>
+    <field name="model">gt.fba.sku.map</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="company_id"/>
+        <field name="account_id"/>
+        <field name="product_id"/>
+        <field name="merchant_sku"/>
+        <field name="fnsku"/>
+        <field name="asin"/>
+        <field name="active"/>
+      </list>
+    </field>
+  </record>
+  <record id="sku_map_form" model="ir.ui.view">
+    <field name="name">gt.fba.sku.map.form</field>
+    <field name="model">gt.fba.sku.map</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <group>
+            <field name="company_id"/>
+            <field name="account_id"/>
+            <field name="product_id"/>
+            <field name="merchant_sku"/>
+            <field name="fnsku"/>
+            <field name="asin"/>
+            <field name="active"/>
+            <field name="notes"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="line_list" model="ir.ui.view">
+    <field name="name">gt.fba.shipment.line.list</field>
+    <field name="model">gt.fba.shipment.line</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="mapping_id"/>
+        <field name="product_id"/>
+        <field name="merchant_sku"/>
+        <field name="fnsku"/>
+        <field name="asin"/>
+        <field name="planned_provided"/>
+        <field name="planned_qty"/>
+        <field name="actual_qty"/>
+        <field name="packed_qty"/>
+        <field name="uom_id"/>
+        <field name="frozen_unit_cost"/>
+        <field name="cost_source"/>
+        <field name="cost_approved"/>
+        <field name="total_cost"/>
+      </list>
+    </field>
+  </record>
+  <record id="line_form" model="ir.ui.view">
+    <field name="name">gt.fba.shipment.line.form</field>
+    <field name="model">gt.fba.shipment.line</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_approve_cost" type="object" string="Approve documented cost" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+        </header>
+        <sheet>
+          <group>
+            <field name="shipment_id"/>
+            <field name="company_id"/>
+            <field name="mapping_id"/>
+            <field name="product_id"/>
+            <field name="merchant_sku"/>
+            <field name="fnsku"/>
+            <field name="asin"/>
+            <field name="planned_provided"/>
+            <field name="planned_qty"/>
+            <field name="actual_qty"/>
+            <field name="packed_qty"/>
+            <field name="uom_id"/>
+            <field name="frozen_unit_cost"/>
+            <field name="cost_source"/>
+            <field name="cost_approved"/>
+            <field name="total_cost"/>
+            <field name="cost_capture_date"/>
+            <field name="missing_cost"/>
+            <field name="cost_review_note"/>
+            <field name="use_alternative_cost"/>
+            <field name="proposed_unit_cost"/>
+            <field name="move_line_ids"/>
+          </group>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="shipment_list" model="ir.ui.view">
+    <field name="name">gt.fba.shipment.list</field>
+    <field name="model">gt.fba.shipment</field>
+    <field name="arch" type="xml">
+      <list decoration_success="state == 'frozen'" decoration_muted="state == 'cancelled'">
+        <field name="name"/>
+        <field name="amazon_shipment_id"/>
+        <field name="account_id"/>
+        <field name="company_id"/>
+        <field name="marketplace_identifier"/>
+        <field name="source_mode"/>
+        <field name="dispatch_date"/>
+        <field name="carton_count"/>
+        <field name="dispatched_units"/>
+        <field name="dispatch_cost"/>
+        <field name="missing_cost"/>
+        <field name="state"/>
+        <field name="amazon_status"/>
+        <field name="user_id"/>
+      </list>
+    </field>
+  </record>
+  <record id="shipment_search" model="ir.ui.view">
+    <field name="name">gt.fba.shipment.search</field>
+    <field name="model">gt.fba.shipment</field>
+    <field name="arch" type="xml">
+      <search>
+        <field name="name"/>
+        <field name="amazon_shipment_id"/>
+        <field name="account_id"/>
+        <field name="user_id"/>
+        <field name="warehouse_id"/>
+        <filter name="draft" string="Draft" domain="[('state','=','draft')]"/>
+        <filter name="prepared" string="Prepared" domain="[('state','=','prepared')]"/>
+        <filter name="frozen" string="Frozen" domain="[('state','=','frozen')]"/>
+        <filter name="external" string="External declarations" domain="[('source_mode','=','external')]"/>
+        <filter name="group_company_id" string="Group by company" context="{'group_by':'company_id'}"/>
+        <filter name="group_account_id" string="Group by account" context="{'group_by':'account_id'}"/>
+        <filter name="group_state" string="Group by state" context="{'group_by':'state'}"/>
+        <filter name="group_amazon_status" string="Group by amazon status" context="{'group_by':'amazon_status'}"/>
+        <filter name="group_warehouse_id" string="Group by warehouse" context="{'group_by':'warehouse_id'}"/>
+      </search>
+    </field>
+  </record>
+  <record id="shipment_form" model="ir.ui.view">
+    <field name="name">gt.fba.shipment.form</field>
+    <field name="model">gt.fba.shipment</field>
+    <field name="arch" type="xml">
+      <form>
+        <header>
+          <button name="action_generate_lines" type="object" string="Generate from completed transfers" invisible="state != 'draft' or source_mode != 'stock'"/>
+          <button name="action_prepare_dispatch" type="object" string="Prepare dispatch" invisible="state != 'draft'"/>
+          <button name="action_freeze_dispatch" type="object" string="Freeze dispatch" invisible="state != 'prepared'" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+          <button name="action_cancel" type="object" string="Cancel" invisible="state not in ['draft','prepared']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+          <field name="state" widget="statusbar" statusbar_visible="draft,prepared,frozen"/>
+        </header>
+        <sheet>
+          <div class="oe_title">
+            <h1>
+              <field name="name"/>
+            </h1>
+          </div>
+          <group>
+            <field name="amazon_shipment_id" readonly="state != 'draft'"/>
+            <field name="company_id" readonly="state != 'draft'"/>
+            <field name="account_id" readonly="state != 'draft'"/>
+            <field name="marketplace_identifier" readonly="state != 'draft'"/>
+            <field name="warehouse_id" readonly="state != 'draft'"/>
+            <field name="user_id" readonly="state != 'draft'"/>
+            <field name="fulfillment_center" readonly="state != 'draft'"/>
+            <field name="source_mode" readonly="state != 'draft'"/>
+            <field name="creation_date" readonly="state != 'draft'"/>
+            <field name="dispatch_date" readonly="state != 'draft'"/>
+            <field name="carrier_name" readonly="state != 'draft'"/>
+            <field name="shipping_method" readonly="state != 'draft'"/>
+            <field name="tracking_reference" readonly="state != 'draft'"/>
+            <field name="amazon_status"/>
+            <field name="delivery_date"/>
+          </group>
+          <group>
+            <field name="carton_count"/>
+            <field name="dispatched_units"/>
+            <field name="dispatch_cost"/>
+            <field name="currency_id"/>
+            <field name="missing_cost"/>
+          </group>
+          <notebook>
+            <page string="Shipment Lines">
+              <p>Stock quantities come from completed transfers. External quantities are declared by the shipper. Standard product cost is an estimate, not an Amazon reimbursement entitlement.</p>
+              <field name="line_ids" readonly="state != 'draft'" context="{'default_company_id': company_id}">
+                <list editable="bottom">
+                  <field name="company_id" column_invisible="True"/>
+                  <field name="mapping_id"/>
+                  <field name="product_id"/>
+                  <field name="merchant_sku"/>
+                  <field name="fnsku"/>
+                  <field name="asin"/>
+                  <field name="planned_provided"/>
+                  <field name="planned_qty"/>
+                  <field name="actual_qty"/>
+                  <field name="packed_qty"/>
+                  <field name="uom_id"/>
+                  <field name="frozen_unit_cost"/>
+                  <field name="cost_source"/>
+                  <field name="cost_approved"/>
+                  <field name="total_cost"/>
+                  <button name="action_approve_cost" type="object" string="Review cost" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+                </list>
+              </field>
+            </page>
+            <page string="Cartons">
+              <field name="carton_ids" readonly="state != 'draft'" context="{'default_company_id': company_id}">
+                <list>
+                  <field name="identifier"/>
+                  <field name="tracking_reference"/>
+                  <field name="packed_units"/>
+                  <field name="weight"/>
+                  <field name="weight_unit"/>
+                </list>
+              </field>
+            </page>
+            <page string="Dispatch Sources">
+              <group>
+                <field name="source_ids" readonly="state != 'draft'" invisible="source_mode != 'stock'" context="{'default_company_id': company_id}">
+                  <list editable="bottom">
+                    <field name="picking_id" domain="[('state','=','done'), ('company_id','=',parent.company_id)]"/>
+                    <field name="company_id" column_invisible="True"/>
+                  </list>
+                </field>
+                <field name="source_explanation" readonly="state != 'draft'" invisible="source_mode != 'external'"/>
+                <field name="external_reference" readonly="state != 'draft'" invisible="source_mode != 'external'"/>
+                <field name="evidence_reference" readonly="state != 'draft'" invisible="source_mode != 'external'"/>
+              </group>
+            </page>
+            <page string="Dispatch Review">
+              <group>
+                <field name="external_review_note" readonly="state not in ['draft','prepared']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+                <button name="action_review_external" type="object" string="Approve external provenance" invisible="source_mode != 'external' or state not in ['draft','prepared']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+                <field name="planning_review_note" readonly="state not in ['draft','prepared']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+                <button name="action_review_planning" type="object" string="Approve planning differences" invisible="state not in ['draft','prepared']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+                <field name="external_review_hash"/>
+                <field name="planning_review_hash"/>
+                <field name="freeze_date"/>
+                <field name="freeze_user_id"/>
+                <field name="fingerprint"/>
+              </group>
+            </page>
+            <page string="Internal Notes">
+              <field name="notes"/>
+            </page>
+          </notebook>
+        </sheet>
+        <chatter/>
+      </form>
+    </field>
+  </record>
+  <record id="carton_list" model="ir.ui.view">
+    <field name="name">gt.fba.carton.list</field>
+    <field name="model">gt.fba.carton</field>
+    <field name="arch" type="xml">
+      <list>
+        <field name="identifier"/>
+        <field name="shipment_id"/>
+        <field name="company_id"/>
+        <field name="tracking_reference"/>
+        <field name="packed_units"/>
+        <field name="weight"/>
+        <field name="weight_unit"/>
+      </list>
+    </field>
+  </record>
+  <record id="carton_form" model="ir.ui.view">
+    <field name="name">gt.fba.carton.form</field>
+    <field name="model">gt.fba.carton</field>
+    <field name="arch" type="xml">
+      <form>
+        <sheet>
+          <field name="shipment_state" invisible="True"/>
+          <group>
+            <field name="shipment_id" readonly="shipment_state != 'draft'"/>
+            <field name="company_id" readonly="shipment_state != 'draft'"/>
+            <field name="identifier" readonly="shipment_state != 'draft'"/>
+            <field name="tracking_reference" readonly="shipment_state != 'draft'"/>
+            <field name="weight" readonly="shipment_state != 'draft'"/>
+            <field name="weight_unit" readonly="shipment_state != 'draft'"/>
+            <field name="length" readonly="shipment_state != 'draft'"/>
+            <field name="width" readonly="shipment_state != 'draft'"/>
+            <field name="height" readonly="shipment_state != 'draft'"/>
+            <field name="dimension_unit" readonly="shipment_state != 'draft'"/>
+            <field name="packing_date" readonly="shipment_state != 'draft'"/>
+            <field name="packed_by_id" readonly="shipment_state != 'draft'"/>
+            <field name="notes" readonly="shipment_state != 'draft'"/>
+          </group>
+          <field name="content_ids" readonly="shipment_state != 'draft'" context="{'default_company_id': company_id}">
+            <list editable="bottom">
+              <field name="company_id" column_invisible="True"/>
+              <field name="shipment_line_id" domain="[('shipment_id','=',parent.shipment_id)]"/>
+              <field name="product_id"/>
+              <field name="merchant_sku"/>
+              <field name="fnsku"/>
+              <field name="quantity"/>
+            </list>
+          </field>
+        </sheet>
+      </form>
+    </field>
+  </record>
+  <record id="action_shipments" model="ir.actions.act_window">
+    <field name="name">FBA Shipments</field>
+    <field name="res_model">gt.fba.shipment</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_cartons" model="ir.actions.act_window">
+    <field name="name">Cartons</field>
+    <field name="res_model">gt.fba.carton</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_accounts" model="ir.actions.act_window">
+    <field name="name">Seller Accounts</field>
+    <field name="res_model">gt.fba.account</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_mappings" model="ir.actions.act_window">
+    <field name="name">SKU Mapping</field>
+    <field name="res_model">gt.fba.sku.map</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <menuitem id="menu_root" name="Amazon FBA Shortages" sequence="35" groups="gt_amazon_fba_inbound_shortages.group_operator,gt_amazon_fba_inbound_shortages.group_auditor"/>
+  <menuitem id="menu_operations" name="Operations" parent="menu_root" sequence="10"/>
+  <menuitem id="menu_configuration" name="Configuration" parent="menu_root" sequence="20"/>
+  <menuitem id="menu_shipments" name="FBA Shipments" parent="menu_operations" action="action_shipments" sequence="10"/>
+  <menuitem id="menu_cartons" name="Cartons" parent="menu_operations" action="action_cartons" sequence="20"/>
+  <menuitem id="menu_accounts" name="Seller Accounts" parent="menu_configuration" action="action_accounts" sequence="10"/>
+  <menuitem id="menu_mappings" name="SKU Mapping" parent="menu_configuration" action="action_mappings" sequence="20"/>
+</odoo>

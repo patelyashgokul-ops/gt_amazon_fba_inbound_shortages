@@ -1,0 +1,38 @@
+<?xml version='1.0' encoding='utf-8'?>
+<odoo>
+  <record id="rule_account" model="ir.rule">
+    <field name="name">FBA allowed companies: account</field>
+    <field name="model_id" ref="model_gt_fba_account"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_sku_map" model="ir.rule">
+    <field name="name">FBA allowed companies: sku.map</field>
+    <field name="model_id" ref="model_gt_fba_sku_map"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_shipment" model="ir.rule">
+    <field name="name">FBA allowed companies: shipment</field>
+    <field name="model_id" ref="model_gt_fba_shipment"/>
+    <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_shipment_line" model="ir.rule">
+    <field name="name">FBA allowed companies: shipment.line</field>
+    <field name="model_id" ref="model_gt_fba_shipment_line"/>
+    <field name="domain_force">[('company_id', 'in', company_ids), ('shipment_id.company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_dispatch_source" model="ir.rule">
+    <field name="name">FBA allowed companies: dispatch.source</field>
+    <field name="model_id" ref="model_gt_fba_dispatch_source"/>
+    <field name="domain_force">[('company_id', 'in', company_ids), ('shipment_id.company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_carton" model="ir.rule">
+    <field name="name">FBA allowed companies: carton</field>
+    <field name="model_id" ref="model_gt_fba_carton"/>
+    <field name="domain_force">[('company_id', 'in', company_ids), ('shipment_id.company_id', 'in', company_ids)]</field>
+  </record>
+  <record id="rule_carton_line" model="ir.rule">
+    <field name="name">FBA allowed companies: carton.line</field>
+    <field name="model_id" ref="model_gt_fba_carton_line"/>
+    <field name="domain_force">[('company_id', 'in', company_ids), ('shipment_id.company_id', 'in', company_ids)]</field>
+  </record>
+</odoo>
