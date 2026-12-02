@@ -301,7 +301,7 @@ class TestReceipts(FbaCase):
     def test_T67_preview_no_snapshot(self):
         wizard=self.menv['gt.fba.import.wizard'].create({'company_id':self.company.id,'account_id':self.account.id,
             'shipment_id':self.s.id,'profile_id':self.profile.id,'filename':'synthetic.csv',
-            'upload':base64.b64encode(('Shipment ID,Merchant SKU,Received Quantity\n%s,000SKU-A,8\n'%self.s.amazon_shipment_id).encode()),
+            'upload':base64.b64encode(('Shipment ID,Merchant SKU,Received Quantity\n%s,000SKU-A,8\n'%self.s.amazon_shipment_id).encode()).decode('ascii'),
             'manual_asof':'2026-11-01 12:00:00','manual_provenance':'Synthetic fixture metadata'})
         wizard.action_preview();self.assertFalse(self.s.effective_receipt_id)
         self.assertEqual(wizard.batch_id.state,'parsed');wizard.batch_id.action_validate()

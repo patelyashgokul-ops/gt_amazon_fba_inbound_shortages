@@ -2,6 +2,7 @@ import base64
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools.binary import BinaryBytes
 
 from .receipt import operator, configuration
 from . import receipt_parser as parser
@@ -31,8 +32,8 @@ class ImportWizard(models.TransientModel):
     @api.depends('shipment_id')
     def _templates(self):
         for r in self:
-            r.csv_template = base64.b64encode(b'Shipment ID,Merchant SKU,FNSKU,Received Quantity,Report Timestamp\nFBA-DEMO-001,SKU-001,,180,2026-11-01T12:00:00Z\n')
-            r.tsv_template = base64.b64encode(b'Shipment ID\tMerchant SKU\tFNSKU\tReceived Quantity\tReport Timestamp\nFBA-DEMO-001\tSKU-001\t\t180\t2026-11-01T12:00:00Z\n')
+            r.csv_template = BinaryBytes(b'Shipment ID,Merchant SKU,FNSKU,Received Quantity,Report Timestamp\nFBA-DEMO-001,SKU-001,,180,2026-11-01T12:00:00Z\n')
+            r.tsv_template = BinaryBytes(b'Shipment ID\tMerchant SKU\tFNSKU\tReceived Quantity\tReport Timestamp\nFBA-DEMO-001\tSKU-001\t\t180\t2026-11-01T12:00:00Z\n')
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -59,14 +60,16 @@ class ImportWizard(models.TransientModel):
         if not self.batch_id:
             # Validate upload bounds before creating persistent history.
             try:
-                parser.upload_bytes(self.upload)
+                if self.upload.size > parser.MAX_BYTES:
+                    raise ValueError('Upload exceeds 10 MB.')
+                parser.upload_bytes(self.upload.to_base64())
             except ValueError as exc:
                 raise ValidationError(str(exc)) from exc
             batch = self.env['gt.fba.import.batch'].create({'shipment_id': self.shipment_id.id,
                 'company_id': self.company_id.id, 'profile_id': self.profile_id.id,
                 'original_filename': self.filename, 'manual_asof': self.manual_asof,
                 'manual_provenance': self.manual_provenance, 'coverage': self.coverage})
-            batch._upload(self.upload)
+            batch._upload(self.upload.to_base64())
             if self.manual_mapping:
                 config = dict(batch.profile_config, mapping=self.manual_mapping, mapping_provenance='manual upload wizard')
                 try:

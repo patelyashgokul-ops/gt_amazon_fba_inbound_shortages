@@ -230,7 +230,9 @@ class ImportBatch(models.Model):
         attachment.check('read')
         if not attachment or attachment.res_model != self._name or attachment.res_id != self.id or attachment.company_id != self.company_id:
             raise ValidationError(_('Original report attachment scope is invalid.'))
-        raw = attachment.raw
+        if attachment.raw.size > parser.MAX_BYTES:
+            raise ValidationError(_('Original report exceeds the maximum allowed size.'))
+        raw = attachment.raw.content
         if hashlib.sha256(raw).hexdigest() != self.raw_checksum or len(raw) != self.file_size:
             raise ValidationError(_('Original source checksum changed.'))
         return raw
@@ -441,6 +443,7 @@ class ImportBatch(models.Model):
             version = shipment.receipt_version + 1
             if old:
                 old._set({'state': 'superseded'})
+                old.flush_recordset(['state'])
             self._set({'state': 'applied', 'snapshot_version': version, 'applied_by': self.env.uid,
                 'applied_date': fields.Datetime.now(), 'previous_import_id': old.id,
                 'correction_of_id': old.id if self.manager_review else False,
@@ -624,6 +627,10 @@ class ReceiptShipment(models.Model):
     receipt_units = fields.Float(related='effective_receipt_id.received_units')
     last_receipt_import_date = fields.Datetime(related='effective_receipt_id.applied_date')
     receipt_available = fields.Boolean(compute='_receipt_totals')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super(ReceiptShipment, clean_defaults(self)).create(vals_list)
 
     @staticmethod
     def _protected():
