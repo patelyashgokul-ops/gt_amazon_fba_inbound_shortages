@@ -532,6 +532,22 @@ class TestClaims(FbaCase):
         self.assert_blocked(AccessError,lambda:export.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).write({'attachment_id':False}))
         self.assert_blocked(AccessError,lambda:self.menv['ir.actions.report'].with_context(allowed_company_ids=[self.other.id])._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids))
 
+    def test_pdf_multiple_pages_repeated_evidence_headers(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        for i in range(20):
+            self.evidence(c,'additional',filename='synthetic_additional_%02d.txt'%i,
+                title='SYNTHETIC supplementary evidence %02d: original supporting test record with a deliberately long descriptive title.'%i,
+                issuer='SYNTHETIC TEST ISSUER, not a carrier or Amazon').action_verify_evidence()
+        c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim();c.action_generate_claim_pdf()
+        raw=bytes(c.export_ids.filtered(lambda e:e.export_type=='pdf' and e.status=='success').attachment_id.raw)
+        reader=PdfFileReader(io.BytesIO(raw));self.assertGreaterEqual(len(reader.pages),2)
+        text=''.join(''.join(page.extract_text().split()) for page in reader.pages)
+        self.assertGreaterEqual(text.count('Evidencereference'),2)
+        for i in range(20):self.assertIn('supplementaryevidence%02d'%i,text)
+        self.assertIn('notanAmazon-issued',text)
+        folder=Path(__file__).resolve().parents[1]/'.test/phase4_samples';folder.mkdir(exist_ok=True)
+        (folder/'multipage_claim.pdf').write_bytes(raw)
+
 
 @tagged('post_install','-at_install','fba_phase4')
 class TestClaimDemo(TestReconciliationDemo):

@@ -4,10 +4,42 @@ Amazon FBA Inbound Shortages
 Golok Technology | Odoo 20 Community | OPL-1 | USD 149
 Support and demo scheduling: patelyash.gokul@gmail.com
 
-Phase 1 records what was actually dispatched to Amazon. Phase 2 imports private,
-versioned cumulative receipt observations; see PHASE2.rst for setup, supported
-formats, security, coverage and the Phase 3 read service. Shortage calculations,
-claims and recovery remain reserved for later phases.
+Phase 1 records actual dispatch. Phase 2 imports private, versioned cumulative
+receipt observations. Phase 3 reconciles known SKU quantities and records
+exact-version investigation reviews. Phase 4 prepares consolidated shipment
+claims, verifies policy-scoped evidence, freezes internal approvals, generates
+PDF/ZIP packages and manually records external cases. See PHASE2.rst,
+PHASE3.rst and PHASE4.rst for their contracts and verification evidence.
+Financial and physical recovery allocation remains reserved for Phase 5.
+
+Claim preparation
+-----------------
+
+From the exact current manager-reviewed reconciliation, choose Prepare
+Consolidated Claim. Repeating the action returns the same shipment case.
+Assign an investigation manager and document the investigation. Managers must
+configure and verify the applicable marketplace policy, official source,
+requirements and actual date anchor; there is no default Amazon claim window.
+
+Upload original supporting documents or link an authorized private Odoo source
+attachment. Uploads start pending. Explicitly authorize external sharing, obtain
+manager document verification and verify relevance to each checklist scope.
+Prepare quantities and document exclusions. Submit for review, approve the
+immutable internal revision, then generate the claim PDF and evidence ZIP.
+Internal approval and exports do not imply Amazon acceptance or reimbursement.
+
+Submit manually in the appropriate Seller Central workflow and have a manager
+record the actual case identifier, date, package and provenance. Record genuine
+responses and follow-ups. Additional evidence stays under the same case and
+can receive a supplemental revision; original submitted quantities remain frozen.
+New receipt observations trigger source review rather than duplicate claims.
+
+Seller-account deployment limits can reduce the initial 20 MB evidence upload,
+200-document and 100 MB package ceilings. Evidence and export files are private
+and retained indefinitely in this phase. The daily cron provides internal
+reminders and explicit deadline-verification activities; review its enabled
+status and responsible users in the deployment. No automatic Amazon submission,
+inventory adjustment or accounting/recovery transaction is performed.
 
 Setup
 -----

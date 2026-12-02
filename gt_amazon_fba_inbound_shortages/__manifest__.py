@@ -1,6 +1,6 @@
 {
     'name': 'Amazon FBA Inbound Shortages',
-    'summary': 'Verified FBA dispatch registers, SKU identities and immutable dispatch evidence',
+    'summary': 'FBA shortage investigations, verified evidence, immutable claim approvals and manual case tracking',
     'author': 'Golok Technology',
     'version': '20.0.4.0.0',
     'category': 'Inventory/Inventory',
