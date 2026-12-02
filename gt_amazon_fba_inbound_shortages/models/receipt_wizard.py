@@ -1,4 +1,5 @@
 import base64
+import json
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
@@ -23,6 +24,8 @@ class ImportWizard(models.TransientModel):
     manual_provenance = fields.Char(string='Timestamp verification source')
     coverage = fields.Selection([('full', 'Full Shipment Snapshot'), ('partial', 'Partial Shipment Snapshot')], required=True, default='full')
     manual_mapping = fields.Json(help='Optional canonical-key to source-header mapping. See template documentation.')
+    manual_mapping_text = fields.Text(string='Optional column mapping (JSON)',
+        help='Canonical keys: shipment, sku, fnsku, asin, received, expected, asof, status, fc, source_id. Values are exact source headers.')
     batch_id = fields.Many2one('gt.fba.import.batch', readonly=True)
     csv_template = fields.Binary(compute='_templates')
     csv_filename = fields.Char(default='golok_generic_receipt.csv')
@@ -88,8 +91,12 @@ class ImportWizard(models.TransientModel):
                 'original_filename': self.filename, 'manual_asof': self.manual_asof,
                 'manual_provenance': self.manual_provenance, 'coverage': self.coverage})
             batch._upload(self.upload.to_base64())
-            if self.manual_mapping:
-                config = dict(batch.profile_config, mapping=self.manual_mapping, mapping_provenance='manual upload wizard')
+            if self.manual_mapping or self.manual_mapping_text:
+                try:
+                    mapping = json.loads(self.manual_mapping_text) if self.manual_mapping_text else self.manual_mapping
+                except (ValueError, TypeError) as exc:
+                    raise ValidationError(_('Manual mapping must be a JSON object.')) from exc
+                config = dict(batch.profile_config, mapping=mapping, mapping_provenance='manual upload wizard')
                 try:
                     parser.validate_config(config)
                 except ValueError as exc:

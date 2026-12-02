@@ -45,12 +45,26 @@ class ImportProfile(models.Model):
     encoding = fields.Selection([('auto', 'UTF-8 / BOM-identified UTF-16'), ('utf-8', 'UTF-8'), ('utf-16', 'UTF-16 with BOM')], required=True, default='auto')
     header_row = fields.Integer(default=1, required=True)
     column_mapping = fields.Json(required=True, default=lambda s: dict(parser.DEFAULT_MAPPING))
+    column_mapping_text = fields.Text(compute='_mapping_text', inverse='_inverse_mapping_text', string='Column mapping (JSON)')
     date_format = fields.Char(help='Empty uses strict ISO 8601 with timezone. Otherwise a Python strptime format.')
     source_timezone = fields.Char(help='IANA timezone required for source dates without an offset.')
     coverage = fields.Selection([('full', 'Full Shipment Snapshot'), ('partial', 'Partial Shipment Snapshot')], required=True, default='full')
     notes = fields.Text()
     verification = fields.Selection([('generic', 'Golok generic template (synthetic tests)'), ('unverified', 'Amazon-specific profile — unverified'), ('verified', 'Verified against documented source samples')], required=True, default='generic')
     revision = fields.Integer(default=1, readonly=True)
+
+    @api.depends('column_mapping')
+    def _mapping_text(self):
+        for r in self:
+            r.column_mapping_text = json.dumps(r.column_mapping or {}, indent=2)
+
+    def _inverse_mapping_text(self):
+        for r in self:
+            try:
+                mapping = json.loads(r.column_mapping_text or '{}')
+            except (ValueError, TypeError) as exc:
+                raise ValidationError(_('Column mapping must be a JSON object.')) from exc
+            r.column_mapping = mapping
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -227,7 +241,7 @@ class ImportBatch(models.Model):
         self.check_access('read')
         self.shipment_id.check_access('read')
         attachment = self.attachment_id
-        attachment.check('read')
+        attachment.check_access('read')
         if not attachment or attachment.res_model != self._name or attachment.res_id != self.id or attachment.company_id != self.company_id:
             raise ValidationError(_('Original report attachment scope is invalid.'))
         if attachment.raw.size > parser.MAX_BYTES:
