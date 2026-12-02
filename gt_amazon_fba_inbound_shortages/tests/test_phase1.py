@@ -321,3 +321,11 @@ class TestPhase1(FbaCase):
         self.company.currency_id=self.env.ref('base.EUR')
         self.assertEqual(s.currency_id,currency);self.assertEqual(l.currency_id,currency)
         self.assertEqual(s.dispatch_cost,total);self.assertEqual(s.snapshot['currency'],'USD')
+
+    def test_manager_reopens_only_unfrozen_preparation(self):
+        s,l,c,cl=self.ready()
+        with self.assertRaises(AccessError):s.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_reopen_preparation()
+        s.action_reopen_preparation();self.assertEqual(s.state,'draft');self.assertFalse(s.external_review_hash)
+        cl.write({'quantity':9});cl.write({'quantity':10})
+        self.approve(s);s.action_prepare_dispatch();s.action_freeze_dispatch()
+        with self.assertRaises(UserError):s.action_reopen_preparation()

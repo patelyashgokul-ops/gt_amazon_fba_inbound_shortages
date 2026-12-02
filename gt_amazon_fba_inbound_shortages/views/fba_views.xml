@@ -190,6 +190,7 @@
           <button name="action_generate_lines" type="object" string="Generate from completed transfers" invisible="state != 'draft' or source_mode != 'stock'"/>
           <button name="action_prepare_dispatch" type="object" string="Prepare dispatch" invisible="state != 'draft'"/>
           <button name="action_freeze_dispatch" type="object" string="Freeze dispatch" invisible="state != 'prepared'" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+          <button name="action_reopen_preparation" type="object" string="Reopen preparation" invisible="state != 'prepared'" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
           <button name="action_cancel" type="object" string="Cancel" invisible="state not in ['draft','prepared']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
           <field name="state" widget="statusbar" statusbar_visible="draft,prepared,frozen"/>
         </header>

@@ -332,6 +332,16 @@ class Shipment(models.Model):
             super().write({'snapshot': payload, 'fingerprint': self._digest(payload), 'freeze_date': date, 'freeze_user_id': self.env.uid, 'state': 'frozen'})
         return True
 
+    def action_reopen_preparation(self):
+        """Correct preparation before any immutable dispatch snapshot exists."""
+        manager(self.env)
+        self.ensure_one()
+        self._lock()
+        if self.state != 'prepared' or self.snapshot or self.freeze_date:
+            raise UserError(_('Only an unfrozen prepared shipment can be reopened by a manager.'))
+        super().write({'state': 'draft', 'external_review_hash': False, 'planning_review_hash': False})
+        return True
+
     def action_cancel(self):
         manager(self.env)
         self.ensure_one()
