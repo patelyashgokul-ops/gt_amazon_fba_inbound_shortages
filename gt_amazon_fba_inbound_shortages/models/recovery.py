@@ -47,11 +47,20 @@ class Recovery(models.Model):
     posted_at = fields.Datetime(readonly=True)
     state = fields.Selection([(s, s.replace('_', ' ').title()) for s in
         ('draft', 'pending', 'verified', 'posted', 'cancelled', 'fully_reversed')], default='draft', readonly=True, required=True, index=True)
+    effective_units = fields.Float(compute='_effective')
+    effective_amount = fields.Monetary(compute='_effective')
     units = fields.Float(compute='_totals')
     allocated_cash = fields.Monetary(compute='_totals')
     unallocated_cash = fields.Monetary(compute='_totals')
     cost_equivalent = fields.Monetary(compute='_totals', currency_field='company_currency_id')
     _external_unique = models.Constraint('UNIQUE(company_id, account_id, external_reference)', 'External transaction already recorded for this seller. Multi-claim payments must not be duplicated.')
+
+    @api.depends('state', 'line_ids.quantity', 'amount', 'reversal_ids.state', 'reversal_ids.line_ids.quantity', 'reversal_ids.amount')
+    def _effective(self):
+        for r in self:
+            reversals = r.reversal_ids.filtered(lambda x: x.state == 'posted')
+            r.effective_units = r.units - sum(reversals.mapped('units'))
+            r.effective_amount = r.amount - sum(reversals.mapped('amount'))
 
     @api.depends('line_ids.quantity', 'line_ids.cash_amount', 'line_ids.unit_cost', 'amount')
     def _totals(self):
@@ -184,12 +193,17 @@ class Recovery(models.Model):
             if r.currency_id != r.company_currency_id:
                 currencies = r.currency_id | r.company_currency_id
                 rates = currencies._get_rates(r.company_id, r.recovery_date)
-                if any(not rates.get(cur.id, (0, None))[1] for cur in currencies):
+                if any(not rates.get(cur.id, (0, None))[1] or rates[cur.id][1] > r.recovery_date for cur in currencies):
                     raise UserError(_('Conversion pending: configure documented currency rates.'))
                 rate = r.currency_id._convert(1, r.company_currency_id, r.company_id, r.recovery_date, round=False)
             r._put({'state': 'posted', 'exchange_rate': rate, 'rate_source': 'Odoo company dated currency rates' if rate != 1 else 'Company currency',
                 'company_amount': r.company_currency_id.round(r.amount * rate), 'posted_by': self.env.uid, 'posted_at': fields.Datetime.now()})
             r._event('posted')
+            if r.reversal_of_id:
+                original = r.reversal_of_id
+                original.invalidate_recordset()
+                if not original.effective_units and original.currency_id.is_zero(original.effective_amount):
+                    original._put({'state': 'fully_reversed'})
             r.claim_id._close_activities('recovery-%s' % r.id)
 
     def action_cancel_recovery(self):

@@ -70,7 +70,6 @@ class TestRecovery(FbaCase):
     def test_p5_invalid_baseline_and_quantities(self):
         c = self.prepare()
         self.assert_blocked(UserError, lambda: self.recovery(c))
-        c = self.submitted() if False else c
 
     def test_p5_unauthorized_and_context(self):
         c = self.submitted()
@@ -84,7 +83,6 @@ class TestRecovery(FbaCase):
         c = self.submitted()
         r = self.recovery(c, qty=2, amount=9)
         self.post(r)
-        rev = self.recovery(c, kind='cash_reverse', qty=1, amount=4, ref='SYNTHETIC-REV')
         # Original link is immutable after draft creation, so supply it at creation.
         rev2 = self.menv['gt.fba.recovery'].create({'claim_id': c.id, 'recovery_type': 'cash_reverse',
             'amount': 4, 'external_reference': 'SYNTHETIC-REV-2', 'source': 'SYNTHETIC reversal evidence',
