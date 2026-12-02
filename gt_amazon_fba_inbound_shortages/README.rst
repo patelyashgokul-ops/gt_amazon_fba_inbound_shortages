@@ -1,5 +1,5 @@
 Amazon FBA Inbound Shortages
-===========================
+========================================
 
 Golok Technology | Odoo 20 Community | OPL-1 | USD 149
 Support and demo scheduling: patelyash.gokul@gmail.com
@@ -76,5 +76,5 @@ installation. There are no Amazon credentials, receipts or shortages in the demo
 Odoo-discovered tests and reusable factories are under tests/. Development
 runners, source verification, requirements traceability, logs and the Phase 1
 handover are preserved under .test/. The runner accepts only dedicated database
-names beginning gt_fba_p01_. Real concurrency tests use independent committed
+names beginning ``gt_fba_p01_``. Real concurrency tests use independent committed
 synthetic fixtures, so always run them on disposable test databases.

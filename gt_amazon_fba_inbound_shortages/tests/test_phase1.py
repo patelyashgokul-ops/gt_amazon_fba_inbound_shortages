@@ -184,7 +184,7 @@ class TestPhase1(FbaCase):
         self.assertFalse(s.snapshot);self.assertFalse(s.fingerprint);self.assertFalse(s.freeze_user_id);self.assertEqual(s.state,'prepared')
 
     def test_T36_database_concurrency_primitives(self):
-        # Real independent-transaction races are additionally run by .test/concurrency.py.
+        # Real independent-transaction races are in tests/test_concurrency.py.
         self.cr.execute("SELECT indexdef FROM pg_indexes WHERE tablename='gt_fba_dispatch_source' AND indexname LIKE '%exclusive%'")
         definition=self.cr.fetchone()[0];self.assertIn('UNIQUE',definition);self.assertIn('WHERE active_allocation',definition)
 
