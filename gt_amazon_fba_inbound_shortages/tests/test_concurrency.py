@@ -16,7 +16,7 @@ from .common import PREFIX
 
 @tagged('post_install', '-at_install', 'fba_concurrency')
 class TestRealConcurrency(TransactionCase):
-    def _fixtures(self, stock=False):
+    def _fixtures(self, stock=False, draft=False):
         # Registry.cursor is replaced with TestCursor by TransactionCase. The verified
         # registry database connection opens independent real PostgreSQL transactions.
         with self.registry._db.cursor() as cr:
@@ -44,8 +44,9 @@ class TestRealConcurrency(TransactionCase):
                 l.action_approve_cost()
                 c=env['gt.fba.carton'].create({'shipment_id':s.id,'company_id':company.id,'identifier':'RACE-CARTON'})
                 cl=env['gt.fba.carton.line'].create({'carton_id':c.id,'shipment_line_id':l.id,'company_id':company.id,'quantity':10})
-                s.external_review_note='Manager reviewed synthetic provenance';s.action_review_external();s.action_prepare_dispatch()
-                result={'shipment':s.id,'carton':c.id,'content':cl.id}
+                s.external_review_note='Manager reviewed synthetic provenance';s.action_review_external()
+                if not draft:s.action_prepare_dispatch()
+                result={'shipment':s.id,'carton':c.id,'content':cl.id,'line':l.id,'mapping':mapping.id,'account':a.id,'warehouse':wh.id}
             result.update(user=user.id,company=company.id)
             cr.commit()
         return result
@@ -103,3 +104,38 @@ class TestRealConcurrency(TransactionCase):
         # preserve its complete carton snapshot while rejecting the edit.
         result=self._race(f,[lambda env:env['gt.fba.shipment'].browse(f['shipment']).action_freeze_dispatch(),lambda env:env['gt.fba.carton.line'].browse(f['content']).write({'quantity':9})])
         self.assertEqual(result[0][0],'committed');self.assertEqual(result[1][0],'UserError')
+
+    def test_concurrent_carton_overpacking(self):
+        f=self._fixtures(draft=True)
+        with self.registry._db.cursor() as cr:
+            env=api.Environment(cr,f['user'],{'allowed_company_ids':[f['company']]})
+            env['gt.fba.carton.line'].browse(f['content']).unlink()
+            second=env['gt.fba.carton'].create({'shipment_id':f['shipment'],'company_id':f['company'],'identifier':'RACE-SECOND'})
+            f['second_carton']=second.id
+            cr.commit()
+        def pack(cid):
+            return lambda env:env['gt.fba.carton.line'].create({'carton_id':cid,'shipment_line_id':f['line'],'company_id':f['company'],'quantity':6})
+        result=self._race(f,[pack(f['carton']),pack(f['second_carton'])])
+        self.assertEqual(sum(x[0]=='committed' for x in result),1,result)
+        self.assertIn('ValidationError',[x[0] for x in result])
+        with self.registry._db.cursor() as cr:
+            cr.execute('SELECT sum(quantity) FROM gt_fba_carton_line WHERE shipment_line_id=%s',[f['line']]);self.assertEqual(cr.fetchone()[0],6)
+
+    def test_concurrent_mapping_identity_and_new_line(self):
+        f=self._fixtures(draft=True)
+        with self.registry._db.cursor() as cr:
+            env=api.Environment(cr,f['user'],{'allowed_company_ids':[f['company']]})
+            mapping=env['gt.fba.sku.map'].browse(f['mapping'])
+            new=env['gt.fba.sku.map'].create({'company_id':f['company'],'account_id':f['account'],'product_id':mapping.product_id.id,'merchant_sku':'RACE-NEW-'+uuid4().hex[:8]})
+            f['new_mapping']=new.id
+            cr.commit()
+        def add(env):
+            env['gt.fba.shipment.line'].create({'shipment_id':f['shipment'],'company_id':f['company'],'mapping_id':f['new_mapping'],'actual_qty':1})
+        def rename(env):
+            env['gt.fba.sku.map'].browse(f['new_mapping']).write({'merchant_sku':'RENAMED-'+str(f['new_mapping'])})
+        result=self._race(f,[add,rename])
+        self.assertEqual(result[0][0],'committed')
+        with self.registry._db.cursor() as cr:
+            env=api.Environment(cr,f['user'],{'allowed_company_ids':[f['company']]})
+            line=env['gt.fba.shipment.line'].search([('mapping_id','=',f['new_mapping'])])
+            self.assertEqual(line.merchant_sku,line.mapping_id.merchant_sku)

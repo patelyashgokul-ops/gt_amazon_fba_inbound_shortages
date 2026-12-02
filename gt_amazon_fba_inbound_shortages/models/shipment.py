@@ -71,6 +71,10 @@ class Shipment(models.Model):
         self._allowed_company()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM gt_fba_shipment WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(self.ids)])
+        # A row-version fence is essential under Odoo's REPEATABLE READ:
+        # merely locking an unchanged parent would not invalidate a waiter's
+        # old snapshot of newly inserted carton/source children.
+        self.env.cr.execute('UPDATE gt_fba_shipment SET id = id WHERE id IN %s', [tuple(self.ids)])
         self.invalidate_recordset()
         self.check_access('write')
 
@@ -80,6 +84,7 @@ class Shipment(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.check_access('create')
         result = []
         for vals in vals_list:
             vals = dict(vals)
@@ -100,6 +105,7 @@ class Shipment(models.Model):
             account = self.env['gt.fba.account'].browse(vals.get('account_id'))
             account._allowed_company()
             self.env.cr.execute('SELECT id FROM gt_fba_account WHERE id=%s FOR UPDATE', [account.id])
+            self.env.cr.execute('UPDATE gt_fba_account SET id = id WHERE id=%s', [account.id])
             number = self.env['ir.sequence'].with_company(company).next_by_code('gt.fba.shipment')
             if not number:
                 raise UserError(_('Configure the FBA shipment sequence.'))
@@ -440,6 +446,7 @@ class ShipmentLine(models.Model):
         mapping = self.env['gt.fba.sku.map'].browse(vals['mapping_id'])
         mapping._allowed_company()
         self.env.cr.execute('SELECT id FROM gt_fba_sku_map WHERE id=%s FOR UPDATE', [mapping.id])
+        self.env.cr.execute('UPDATE gt_fba_sku_map SET id = id WHERE id=%s', [mapping.id])
         mapping.invalidate_recordset()
         company = self.env['gt.fba.shipment'].browse(vals['shipment_id']).company_id
         vals.update(product_id=mapping.product_id.id, merchant_sku=mapping.merchant_sku, fnsku=mapping.fnsku,
