@@ -1,0 +1,9 @@
+<odoo noupdate="1">
+    <record id="sequence_shipment" model="ir.sequence">
+        <field name="name">FBA Shipment</field>
+        <field name="code">gt.fba.shipment</field>
+        <field name="prefix">FBA/</field>
+        <field name="padding">6</field>
+        <field name="company_id" eval="False"/>
+    </record>
+</odoo>

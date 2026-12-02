@@ -4,7 +4,7 @@ from collections import defaultdict
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
-from .common import manager, trimmed, whole
+from .common import ChildModel, manager, trimmed, whole
 
 
 class Shipment(models.Model):
@@ -90,7 +90,10 @@ class Shipment(models.Model):
             account = self.env['gt.fba.account'].browse(vals.get('account_id'))
             account._allowed_company()
             self.env.cr.execute('SELECT id FROM gt_fba_account WHERE id=%s FOR UPDATE', [account.id])
-            vals['name'] = self.env['ir.sequence'].with_company(company).next_by_code('gt.fba.shipment')
+            number = self.env['ir.sequence'].with_company(company).next_by_code('gt.fba.shipment')
+            if not number:
+                raise UserError(_('Configure the FBA shipment sequence.'))
+            vals['name'] = '%s/%s' % (company.id, number)
             result.append(vals)
         records = super().create(result)
         records._validate_relations()
@@ -312,7 +315,7 @@ class Shipment(models.Model):
         if self.state not in ('draft', 'prepared'):
             raise UserError(_('Only draft or prepared shipments may be cancelled. Frozen history must be preserved.'))
         with self.env.cr.savepoint():
-            super(DispatchSource, self.source_ids).write({'active_allocation': False})
+            super(ChildModel, self.source_ids).write({'active_allocation': False})
             super().write({'state': 'cancelled'})
         return True
 
@@ -459,7 +462,7 @@ class ShipmentLine(models.Model):
             cost = r.proposed_unit_cost if r.use_alternative_cost else r.product_id.with_company(r.company_id).standard_price
             if cost < 0 or (cost == 0 and not r.use_alternative_cost):
                 raise ValidationError(_('Missing or zero standard cost requires a documented verified alternative, including a genuinely verified zero.'))
-            super(ShipmentLine, r).write({'frozen_unit_cost': cost, 'cost_source': 'verified_alternative' if r.use_alternative_cost else 'standard_estimate', 'cost_capture_date': fields.Datetime.now(), 'cost_approved': True})
+            super(ChildModel, r).write({'frozen_unit_cost': cost, 'cost_source': 'verified_alternative' if r.use_alternative_cost else 'standard_estimate', 'cost_capture_date': fields.Datetime.now(), 'cost_approved': True})
         return True
 
     def _snapshot(self):
