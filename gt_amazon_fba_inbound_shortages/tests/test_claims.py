@@ -548,6 +548,26 @@ class TestClaims(FbaCase):
         folder=Path(__file__).resolve().parents[1]/'.test/phase4_samples';folder.mkdir(exist_ok=True)
         (folder/'multipage_claim.pdf').write_bytes(raw)
 
+    def test_refresh_added_identity_preserves_initial_observation(self):
+        s=self.shipment();second=self.make_mapping(self.product,'NEW-SKU','NEW-FNSKU')
+        for index,mapping in enumerate((self.mapping,second)):
+            self.pack(self.line(s,10,mapping=mapping),identifier='SYNTHETIC-NEW-%s'%index)
+        self.approve(s);s.action_prepare_dispatch();s.action_freeze_dispatch();self.s=s
+        self.status()
+        self.batch(rows=[(s.amazon_shipment_id,self.mapping.merchant_sku,self.mapping.fnsku,8),
+                         (s.amazon_shipment_id,second.merchant_sku,second.fnsku,10)]).action_apply()
+        self.review(s.current_reconciliation_id)
+        c=self.menv['gt.fba.claim'].browse(s.action_prepare_claim()['res_id'])
+        self.assertEqual((c.original_shortage,c.exposure),(2,10))
+        b=self.batch(asof='2026-11-02 12:00:00',rows=[(s.amazon_shipment_id,self.mapping.merchant_sku,self.mapping.fnsku,9),
+                         (s.amazon_shipment_id,second.merchant_sku,second.fnsku,8)])
+        b.review_reason='SYNTHETIC documented correction introducing a newly missing identity.';b.action_manager_apply()
+        self.review(s.current_reconciliation_id);c.action_refresh_claim_from_reconciliation()
+        self.assertEqual((c.original_shortage,c.exposure,c.affected_count),(2,10,2))
+        self.assertEqual(c.proposed_qty,3)
+        added=c.line_ids.filtered(lambda l:l.merchant_sku=='NEW-SKU')
+        self.assertEqual((added.original_shortage,added.applicable_shortage),(0,2))
+
 
 @tagged('post_install','-at_install','fba_phase4')
 class TestClaimDemo(TestReconciliationDemo):

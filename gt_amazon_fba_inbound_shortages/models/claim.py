@@ -136,13 +136,13 @@ class Claim(models.Model):
             if any(c.company_id not in u.company_ids for u in c.user_id | c.manager_id):
                 raise ValidationError(_('Responsible users must belong to the claim company.'))
 
-    @api.depends('line_ids.original_shortage', 'line_ids.proposed_qty', 'line_ids.approved_qty', 'line_ids.excluded_qty', 'line_ids.exposure', 'line_ids.cost_basis')
+    @api.depends('line_ids.original_shortage', 'line_ids.applicable_shortage', 'line_ids.proposed_qty', 'line_ids.approved_qty', 'line_ids.excluded_qty', 'line_ids.exposure', 'line_ids.cost_basis')
     def _totals(self):
         for c in self:
             for dest, source in [('original_shortage', 'original_shortage'), ('proposed_qty', 'proposed_qty'),
                 ('approved_qty', 'approved_qty'), ('excluded_qty', 'excluded_qty'), ('exposure', 'exposure'), ('cost_basis', 'cost_basis')]:
                 c[dest] = sum(c.line_ids.mapped(source))
-            c.affected_count = len(c.line_ids.filtered(lambda l: l.original_shortage > 0))
+            c.affected_count = len(c.line_ids.filtered(lambda l: l.original_shortage > 0 or l.applicable_shortage > 0))
 
     @api.depends('checklist_ids.status', 'checklist_ids.mandatory', 'checklist_ids.active', 'checklist_ids.evidence_ids.status', 'policy_id.verification')
     def _evidence_summary(self):
