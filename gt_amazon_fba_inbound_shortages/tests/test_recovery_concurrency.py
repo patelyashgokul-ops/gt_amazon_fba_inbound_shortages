@@ -43,3 +43,40 @@ class TestRecoveryConcurrency(TransactionCase):
         with self.registry._db.cursor() as cr:
             env = api.Environment(cr, f['user'], {'allowed_company_ids': [f['company']]})
             self.assertEqual(env['gt.fba.claim'].browse(f['claim']).recovery_summary['recovered'], 2)
+    def test_T36_concurrent_duplicate_payment(self):
+        f = self.recovery_fixture()
+        def create(env):
+            c = env['gt.fba.claim'].browse(f['claim'])
+            env['gt.fba.recovery'].create({'claim_id': c.id, 'recovery_type': 'cash', 'amount': 5,
+                'external_reference': 'SYNTHETIC-SHARED-PAYMENT-%s' % c.id, 'source': 'SYNTHETIC duplicate race'})
+        result = self._race(f, [create, create])
+        self.assertEqual(sum(r[0] == 'committed' for r in result), 1, result)
+        self.assertIn('UniqueViolation', [r[0] for r in result])
+
+    def test_T61_concurrent_reversal(self):
+        f = self.recovery_fixture()
+        with self.registry._db.cursor() as cr:
+            env = api.Environment(cr, f['user'], {'allowed_company_ids': [f['company']]})
+            original = env['gt.fba.recovery'].browse(f['recoveries'][0])
+            original.action_post_recovery()
+            f['reversals'] = []
+            for index in range(2):
+                rev = env['gt.fba.recovery'].create({'claim_id': original.claim_id.id, 'recovery_type': 'cash_reverse',
+                    'currency_id': original.currency_id.id, 'amount': original.amount, 'reversal_of_id': original.id,
+                    'reversal_reason': 'SYNTHETIC full unit and monetary reversal',
+                    'external_reference': 'SYNTHETIC-REV-RACE-%s-%s' % (original.id, index), 'source': 'SYNTHETIC source evidence',
+                    'evidence_ids': [Command.set(original.evidence_ids.ids)],
+                    'line_ids': [Command.create({'identity': original.line_ids.identity, 'quantity': original.units,
+                        'cash_amount': original.amount, 'original_line_id': original.line_ids.id,
+                        'explanation': 'SYNTHETIC exact reversal allocation', 'source_line_reference': str(index)})]})
+                rev.action_submit_for_verification(); rev.action_verify_recovery()
+                f['reversals'].append(rev.id)
+            cr.commit()
+        result = self._race(f, [lambda env: env['gt.fba.recovery'].browse(f['reversals'][0]).action_post_recovery(),
+                                lambda env: env['gt.fba.recovery'].browse(f['reversals'][1]).action_post_recovery()])
+        self.assertEqual(sum(r[0] == 'committed' for r in result), 1, result)
+        self.assertIn('ValidationError', [r[0] for r in result])
+        with self.registry._db.cursor() as cr:
+            env = api.Environment(cr, f['user'], {'allowed_company_ids': [f['company']]})
+            c = env['gt.fba.claim'].browse(f['claim'])
+            self.assertEqual((c.total_recovered_units, c.actual_net_cash), (0, 0))
