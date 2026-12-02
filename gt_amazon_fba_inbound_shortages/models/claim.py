@@ -95,6 +95,7 @@ class Claim(models.Model):
     cancellation_reason = fields.Text(readonly=True)
     stale = fields.Boolean(readonly=True, tracking=True)
     material_changes = fields.Boolean(readonly=True, tracking=True)
+    source_change_summary = fields.Text(readonly=True)
     investigation_notes = fields.Text()
     notes = fields.Text()
 
@@ -411,7 +412,15 @@ class Claim(models.Model):
         self.ensure_one()
         if self.reconciliation_id == self.shipment_id.current_reconciliation_id:
             return
-        self._put({'stale': True, 'material_changes': bool(self.submitted_revision_id)})
+        comparison = self.shipment_id.current_reconciliation_id.comparison(self.reconciliation_id.id)
+        changed = [r for r in comparison['rows'] if r['previous_shortage'] != r['current_shortage'] or r['previous_received'] != r['current_received']]
+        summary = '\n'.join('%s / %s: known shortage %s → %s; received %s → %s.' %
+            (r['merchant_sku'], r['fnsku'] or '', r['previous_shortage'] if r['previous_shortage'] is not None else 'Unknown',
+             r['current_shortage'] if r['current_shortage'] is not None else 'Unknown',
+             r['previous_received'] if r['previous_received'] is not None else 'Unknown',
+             r['current_received'] if r['current_received'] is not None else 'Unknown') for r in changed)
+        summary = summary or 'Source version, receiving status or coverage changed. Review the exact new reconciliation.'
+        self._put({'stale': True, 'material_changes': bool(self.submitted_revision_id), 'source_change_summary': summary})
         if self.state not in ('cancelled', 'resolved'):
             if self.submitted_revision_id:
                 self._activity('material-source', 'A new receipt observation requires manager review against the unchanged submitted revision.')
@@ -419,8 +428,7 @@ class Claim(models.Model):
                 self._withdraw()
                 self._put({'state': 'investigating'})
                 self._close_activities('manager-review')
-        comparison = self.shipment_id.current_reconciliation_id.comparison(self.reconciliation_id.id)
-        self._event('source', 'Current source changed; submitted facts remain unchanged. ' + canonical(comparison))
+        self._event('source', 'Current source changed; submitted facts remain unchanged.\n' + summary, notes=canonical(comparison))
 
     def action_refresh_claim_from_reconciliation(self):
         self.ensure_one()
@@ -446,13 +454,13 @@ class Claim(models.Model):
                     'received_qty': source.received_qty, 'proposed_qty': min(line.proposed_qty, source.shortage_qty - excluded),
                     'approved_qty': 0, 'excluded_qty': excluded})
             else:
-                self.env['gt.fba.claim.line']._from_source(self, source)
+                self.env['gt.fba.claim.line']._from_source(self, source, initial=False)
         for line in old.values():
             line._update({'applicable_shortage': 0, 'proposed_qty': 0, 'approved_qty': 0,
                 'excluded_qty': 0, 'eligibility': 'excluded', 'exclusion_reason': 'No current known shortage; historical line retained.'})
         self.checklist_ids._retire()
         self._put({'deadline_verified': False, 'eligibility_status': 'pending'})
-        self._event('source', canonical(changes))
+        self._event('source', 'Manager-reviewed current source loaded; previous approved and submitted revisions remain in history.\n' + (self.source_change_summary or ''), notes=canonical(changes))
         if not r.shortage_units:
             self._event('investigation', 'Current shortage disappeared. No ordinary shortage claim submission is permitted; manager cancellation or closure review is required.')
         return True
@@ -651,15 +659,15 @@ class ClaimLine(models.Model):
         return self._update(vals)
 
     @api.model
-    def _from_source(self, claim, source):
+    def _from_source(self, claim, source, initial=True):
         return self._insert({'claim_id': claim.id, 'company_id': claim.company_id.id,
             'source_line_id': source.id, 'shipment_line_id': source.shipment_line_id.id,
             'product_id': source.product_id.id, 'product_description': source.product_id.display_name,
             'identity': source.canonical_identity, 'merchant_sku': source.merchant_sku,
             'fnsku': source.fnsku, 'asin': source.asin, 'dispatched_qty': source.dispatched_qty,
-            'received_qty': source.received_qty, 'original_shortage': source.shortage_qty,
+            'received_qty': source.received_qty, 'original_shortage': source.shortage_qty if initial else 0,
             'applicable_shortage': source.shortage_qty, 'proposed_qty': source.shortage_qty,
-            'unit_cost': source.unit_cost, 'exposure': source.exposure,
+            'unit_cost': source.unit_cost, 'exposure': source.exposure if initial else 0,
             'carton_ids': [Command.set(source.carton_ids.ids)]})
 
     def _snapshot(self):
