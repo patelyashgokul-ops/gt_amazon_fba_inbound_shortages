@@ -308,6 +308,9 @@ class ReconciliationLine(models.Model):
     explanation = fields.Text()
     received_display = fields.Char(compute='_display_received')
     variance_display = fields.Char(compute='_display_received')
+    shortage_display = fields.Char(compute='_display_received', string='Known shortage units')
+    overage_display = fields.Char(compute='_display_received', string='Overage units')
+    exposure_display = fields.Char(compute='_display_received', string='Known estimated shortage exposure')
 
     dispatched_qty = fields.Integer(readonly=True)
     received_qty = fields.Integer(readonly=True, string='Known received units')
@@ -318,11 +321,14 @@ class ReconciliationLine(models.Model):
 
     _identity_unique = models.Constraint('UNIQUE(reconciliation_id, canonical_identity)', 'Duplicate reconciliation identity.')
 
-    @api.depends('received_known', 'received_qty', 'variance')
+    @api.depends('received_known', 'received_qty', 'variance', 'shortage_qty', 'overage_qty', 'exposure', 'exposure_available', 'currency_id')
     def _display_received(self):
         for l in self:
             l.received_display = str(l.received_qty) if l.received_known else 'Not Reported / Unknown'
             l.variance_display = str(l.variance) if l.received_known else 'Unknown'
+            l.shortage_display = str(l.shortage_qty) if l.received_known else 'Unknown'
+            l.overage_display = str(l.overage_qty) if l.received_known else 'Unknown'
+            l.exposure_display = ('%s %.*f' % (l.currency_id.name, l.currency_id.decimal_places, l.exposure)) if l.exposure_available else 'Unknown'
 
 
 class InvestigationReview(models.Model):
@@ -351,9 +357,9 @@ class ReconciliationShipment(models.Model):
     status_observation_id = fields.Many2one('gt.fba.status.observation', readonly=True, copy=False, ondelete='restrict')
     reconciliation_ids = fields.One2many('gt.fba.reconciliation', 'shipment_id')
     reconciliation_count = fields.Integer(compute='_reconciliation_count')
-    reconciliation_shortage = fields.Integer(related='current_reconciliation_id.shortage_units')
-    reconciliation_overage = fields.Integer(related='current_reconciliation_id.overage_units')
-    reconciliation_unreported = fields.Integer(related='current_reconciliation_id.unreported_units')
+    reconciliation_shortage = fields.Float(digits=(20, 0), related='current_reconciliation_id.shortage_units')
+    reconciliation_overage = fields.Float(digits=(20, 0), related='current_reconciliation_id.overage_units')
+    reconciliation_unreported = fields.Float(digits=(20, 0), related='current_reconciliation_id.unreported_units')
     reconciliation_exposure = fields.Monetary(related='current_reconciliation_id.known_exposure')
     reconciliation_coverage = fields.Float(related='current_reconciliation_id.dispatch_unit_coverage_pct')
     reconciliation_classification = fields.Selection(CLASSIFICATIONS, compute='_summary_classification')

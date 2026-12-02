@@ -75,6 +75,7 @@ class TestReconciliation(FbaCase):
     def test_T06_missing_row(self):
         r=self.partial();l=r.line_ids.filtered('unreported')
         self.assertFalse(l.received_known);self.assertIn('Unknown',l.received_display)
+        self.assertEqual((l.shortage_display,l.overage_display,l.exposure_display),('Unknown','Unknown','Unknown'))
         self.assertEqual((l.variance,l.shortage_qty,l.overage_qty,l.exposure),(0,0,0,0));self.assertFalse(l.exposure_available)
 
     def test_T07_partial_snapshot(self):
