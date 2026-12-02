@@ -26,3 +26,16 @@ access_fba_auditor_stock_move,FBA auditor linked stock.move,stock.move,group_aud
 restrict_fba_auditor_stock_move,FBA auditor stock read-only restriction,stock.move,,cud,"[('id', '=', False)] if user.has_group('gt_amazon_fba_inbound_shortages.group_auditor') and not user.has_group('gt_amazon_fba_inbound_shortages.group_operator') else []"
 access_fba_auditor_stock_move_line,FBA auditor linked stock.move.line,stock.move.line,group_auditor,r,"[('picking_id.fba_source_ids.shipment_id.company_id', 'in', company_ids)]"
 restrict_fba_auditor_stock_move_line,FBA auditor stock read-only restriction,stock.move.line,,cud,"[('id', '=', False)] if user.has_group('gt_amazon_fba_inbound_shortages.group_auditor') and not user.has_group('gt_amazon_fba_inbound_shortages.group_operator') else []"
+access_import_profile_manager,import.profile manager,gt.fba.import.profile,group_manager,crud,
+access_import_profile_operator,import.profile operator,gt.fba.import.profile,group_operator,r,
+access_import_profile_auditor,import.profile auditor,gt.fba.import.profile,group_auditor,r,
+access_import_batch_manager,import.batch manager,gt.fba.import.batch,group_manager,crud,
+access_import_batch_operator,import.batch operator,gt.fba.import.batch,group_operator,crud,
+access_import_batch_auditor,import.batch auditor,gt.fba.import.batch,group_auditor,r,
+access_import_line_manager,import.line manager,gt.fba.import.line,group_manager,crud,
+access_import_line_operator,import.line operator,gt.fba.import.line,group_operator,crud,
+access_import_line_auditor,import.line auditor,gt.fba.import.line,group_auditor,r,
+access_import_resolution_manager,import.resolution manager,gt.fba.import.resolution,group_manager,crud,
+access_import_resolution_operator,import.resolution operator,gt.fba.import.resolution,group_operator,crud,
+access_import_resolution_auditor,import.resolution auditor,gt.fba.import.resolution,group_auditor,r,
+access_import_wizard_operator,import.wizard operator,gt.fba.import.wizard,group_operator,crud,

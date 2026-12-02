@@ -14,6 +14,11 @@ def operator(env):
         raise AccessError(_('An authorized FBA operator is required.'))
 
 
+def clean_defaults(record):
+    """RPC context defaults must never provide protected lifecycle/audit values."""
+    return record.with_context({k: v for k, v in record.env.context.items() if not k.startswith('default_')})
+
+
 def configuration(record):
     return {'report_type': record.report_type, 'semantics': record.semantics,
             'delimiter': record.delimiter, 'encoding': record.encoding,
@@ -52,7 +57,7 @@ class ImportProfile(models.Model):
         manager(self.env)
         if any('revision' in v for v in vals_list):
             raise AccessError(_('Profile revision is controlled internally.'))
-        return super().create(vals_list)
+        return super(ImportProfile, clean_defaults(self)).create(vals_list)
 
     def write(self, vals):
         manager(self.env)
@@ -169,7 +174,7 @@ class ImportBatch(models.Model):
                 raise ValidationError(_('Import and shipment companies must match.'))
             clean.append(dict(vals, company_id=shipment.company_id.id, upload_date=fields.Datetime.now(),
                               uploaded_by=self.env.uid, manual_date_user_id=self.env.uid if vals.get('manual_asof') else False))
-        records = super().create(clean)
+        records = super(ImportBatch, clean_defaults(self)).create(clean)
         for record in records:
             record._set({'name': '%s/FBA-IMP/%08d' % (record.company_id.id, record.id)})
         return records
@@ -504,7 +509,7 @@ class ImportLine(models.Model):
 
     def _create_source(self, vals_list):
         operator(self.env)
-        return super().create(vals_list)
+        return super(ImportLine, clean_defaults(self)).create(vals_list)
 
     def _set(self, vals):
         return super().write(vals)
@@ -558,7 +563,7 @@ class Resolution(models.Model):
             vals['company_id'] = line.company_id.id
             vals['source_digest'] = parser.digest(line.raw_data)
             vals['previous_mapping_id'] = line.shipment_line_id.mapping_id.id
-        return super().create(vals_list)
+        return super(Resolution, clean_defaults(self)).create(vals_list)
 
     @api.constrains('product_id', 'reason', 'company_id', 'line_id')
     def _validate_proposal(self):
