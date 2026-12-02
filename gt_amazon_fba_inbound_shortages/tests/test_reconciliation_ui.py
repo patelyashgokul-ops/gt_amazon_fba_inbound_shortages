@@ -25,10 +25,10 @@ class TestReconciliationUI(FbaCase,HttpCase):
             await waitFor(()=>document.querySelector('button[name="action_review"]'));
             if(!document.body.innerText.includes('Shortage Requires Investigation'))throw new Error('Missing classification');
             document.querySelector('button[name="action_review"]').click();
-            const decision=await waitFor(()=>document.querySelector('.modal .o_field_widget[name="decision"] select'));
-            const ready=Array.from(decision.options).find(o=>o.textContent.includes('Mark Ready'));
-            if(!ready)throw new Error('Manager readiness decision not rendered');
-            decision.value=ready.value;decision.dispatchEvent(new Event('change',{bubbles:true}));
+            const decision=await waitFor(()=>document.querySelector('.modal .o_field_widget[name="decision"] input'));
+            decision.click();
+            const ready=await waitFor(()=>Array.from(document.querySelectorAll('[data-choice-index]')).find(o=>o.textContent.includes('Mark Ready')));
+            ready.click();
             const notes=document.querySelector('.modal .o_field_widget[name="notes"] textarea');
             notes.value='Synthetic browser manager reviewed exact reconciliation, no reimbursement entitlement.';
             notes.dispatchEvent(new Event('input',{bubbles:true}));notes.dispatchEvent(new Event('change',{bubbles:true}));
