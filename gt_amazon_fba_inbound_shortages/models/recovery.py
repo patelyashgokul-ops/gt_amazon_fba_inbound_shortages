@@ -242,7 +242,7 @@ class RecoveryLine(models.Model):
     @api.depends('identity', 'claim_id.submitted_revision_id')
     def _cost(self):
         for l in self:
-            l.unit_cost = next((s['unit_cost'] for s in l.claim_id.submitted_revision_id.snapshot.get('lines', []) if s['identity'] == l.identity), 0)
+            l.unit_cost = next((s['unit_cost'] for s in (l.claim_id.submitted_revision_id.snapshot or {}).get('lines', []) if s['identity'] == l.identity), 0)
 
     @api.constrains('quantity', 'cash_amount', 'identity', 'company_id', 'recovery_id')
     def _validate_identity(self):
@@ -250,7 +250,7 @@ class RecoveryLine(models.Model):
             whole(l.quantity, positive=False)
             if not math.isfinite(l.cash_amount) or l.cash_amount < 0 or l.company_id != l.recovery_id.company_id:
                 raise ValidationError(_('Invalid cash or company allocation.'))
-            if l.identity not in {s['identity'] for s in l.claim_id.submitted_revision_id.snapshot.get('lines', [])}:
+            if l.identity not in {s['identity'] for s in (l.claim_id.submitted_revision_id.snapshot or {}).get('lines', [])}:
                 raise ValidationError(_('Identity is absent from the submitted claim.'))
 
     @api.model_create_multi

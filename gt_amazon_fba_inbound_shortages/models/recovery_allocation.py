@@ -48,10 +48,10 @@ class ClaimAllocations(models.Model):
 
     def _effective_baseline(self):
         self.ensure_one()
-        quantities = {s['identity']: s['approved_qty'] for s in self.submitted_revision_id.snapshot.get('lines', [])}
+        quantities = {s['identity']: s['approved_qty'] for s in (self.submitted_revision_id.snapshot or {}).get('lines', [])}
         if self.amendment_ids:
             quantities = self.amendment_ids.sorted('id')[-1].effective_quantities
-        return [dict(s, approved_qty=quantities[s['identity']]) for s in self.submitted_revision_id.snapshot.get('lines', [])]
+        return [dict(s, approved_qty=quantities[s['identity']]) for s in (self.submitted_revision_id.snapshot or {}).get('lines', [])]
 
     def _recovery_by_identity(self):
         rows = super()._recovery_by_identity()
@@ -77,6 +77,10 @@ class ClaimAllocations(models.Model):
                 c.unallocated_cash -= sign * value
                 if a.quantity and a.cash_amount:
                     c.cash_variance += sign * (value - a.quantity * basis)
+
+    @api.depends('cash_allocation_ids', 'amendment_ids', 'recovery_ids.state', 'recovery_ids.company_amount', 'submitted_revision_id')
+    def _compute_recovery_summary(self):
+        return super()._compute_recovery_summary()
 
     def action_record_amendment(self):
         manager(self.env)

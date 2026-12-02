@@ -158,7 +158,7 @@ class RecoveryResolution(models.Model):
         rec = self.shipment_id.current_reconciliation_id
         current = {l.canonical_identity: l for l in rec.line_ids if l.received_known and not l.unexpected}
         net = self._recovery_by_identity()
-        for baseline in self.submitted_revision_id.snapshot.get('lines', []):
+        for baseline in (self.submitted_revision_id.snapshot or {}).get('lines', []):
             identity = baseline['identity']
             observed = current.get(identity)
             if not observed or not baseline['approved_qty']:
@@ -167,9 +167,9 @@ class RecoveryResolution(models.Model):
             change = observed.received_qty - baseline['received_qty']
             attributed = sum(l.quantity * (-1 if r.recovery_type == 'inventory_reverse' else 1)
                 for r in self.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
-                for l in r.line_ids if l.identity == identity and l.receipt_id and r.recovery_type in ('found', 'inventory_reverse'))
+                for l in r.line_ids if l.identity == identity and (l.receipt_id or l.original_line_id.receipt_id) and r.recovery_type in ('found', 'inventory_reverse'))
             candidate = min(change, baseline['approved_qty']) - attributed
-            kind = 'correction' if change < attributed else 'overlap' if candidate > 0 and net[identity]['cash'] > 0 else 'candidate'
+            kind = 'correction' if change < attributed else 'overlap' if candidate > 0 and net[identity]['recovered'] - attributed > 0 else 'candidate'
             if candidate <= 0 and kind != 'correction':
                 continue
             existing = self.recovery_review_ids.filtered(lambda r: r.receipt_id == rec.receipt_id and r.identity == identity and r.kind == kind)
@@ -180,7 +180,7 @@ class RecoveryResolution(models.Model):
                 'submitted_units': baseline['approved_qty'], 'previously_recovered': net[identity]['recovered'],
                 'baseline_received': baseline['received_qty'], 'observed_received': observed.received_qty,
                 'candidate_units': candidate if candidate > 0 else 0,
-                'overlap_units': min(candidate, net[identity]['cash']) if kind == 'overlap' else attributed - change if kind == 'correction' else 0})
+                'overlap_units': min(candidate, net[identity]['recovered'] - attributed) if kind == 'overlap' else attributed - change if kind == 'correction' else 0})
             self._recovery_audit('receipt_candidate' if kind == 'candidate' else 'overlap', 'Receipt observation requires review: %s / %s' % (identity, kind))
             self._activity('recovery-review-%s' % review.id, 'Review exact receipt change and existing cash allocations before recording recovery.')
 
@@ -278,7 +278,7 @@ class RecoveryExtended(models.Model):
                     r = l.review_id
                     if not r or r.claim_id != c or r.identity != l.identity or r.receipt_id != l.receipt_id or r.state != 'authorized':
                         raise ValidationError(_('Receipt recovery requires an authorized exact-source review.'))
-                    used = sum(a.quantity for t in c.recovery_ids.filtered(lambda t: t.state in ('posted', 'fully_reversed')) for a in t.line_ids if a.review_id == r)
+                    used = sum(a.quantity * (-1 if t.recovery_type == 'inventory_reverse' else 1) for t in c.recovery_ids.filtered(lambda t: t.state in ('posted', 'fully_reversed')) for a in t.line_ids if a.review_id == r or a.original_line_id.review_id == r)
                     if used + l.quantity > r.candidate_units:
                         raise ValidationError(_('This receipt change has already been allocated or exceeds its candidate units.'))
         if self.recovery_type in ('found', 'replacement', 'cash'):
