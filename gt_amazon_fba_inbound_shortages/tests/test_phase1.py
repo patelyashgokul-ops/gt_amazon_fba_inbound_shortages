@@ -243,6 +243,8 @@ class TestPhase1(FbaCase):
         for update in [{'public':True},{'access_token':'share'},{'res_id':self.shipment().id}]:
             with self.assertRaises(AccessError):a.write(update)
         with self.assertRaises(AccessError):model.create(dict(vals,public=True))
+        public=model.create({'name':'Public file','raw':b'test','public':True})
+        with self.assertRaises(AccessError):public.write({'res_model':s._name,'res_id':s.id})
         with self.assertRaises(AccessError):a.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).write({'name':'changed'})
 
     def test_identity_archive_history(self):

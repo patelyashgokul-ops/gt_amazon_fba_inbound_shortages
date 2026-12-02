@@ -444,6 +444,7 @@ class ShipmentLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.env['gt.fba.shipment'].browse([v['shipment_id'] for v in vals_list if v.get('shipment_id')])._lock()
         for v in vals_list:
             if any(v[k] not in (False, None, [], '') for k in self._protected() & v.keys()):
                 raise AccessError(_('SKU snapshots, stock references and captured costs are controlled by server actions.'))

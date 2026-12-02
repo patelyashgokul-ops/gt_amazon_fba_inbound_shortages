@@ -86,12 +86,14 @@
         <field name="asin"/>
         <field name="planned_provided"/>
         <field name="planned_qty"/>
+        <field name="planned_difference"/>
         <field name="actual_qty"/>
         <field name="packed_qty"/>
         <field name="uom_id"/>
         <field name="frozen_unit_cost"/>
         <field name="cost_source"/>
         <field name="cost_approved"/>
+        <field name="missing_cost"/>
         <field name="total_cost"/>
       </list>
     </field>
@@ -116,15 +118,16 @@
             <field name="asin" readonly="shipment_state != 'draft'"/>
             <field name="planned_provided" readonly="shipment_state != 'draft'"/>
             <field name="planned_qty" readonly="shipment_state != 'draft'"/>
+            <field name="planned_difference" readonly="shipment_state != 'draft'"/>
             <field name="actual_qty" readonly="shipment_state != 'draft'"/>
             <field name="packed_qty" readonly="shipment_state != 'draft'"/>
             <field name="uom_id" readonly="shipment_state != 'draft'"/>
             <field name="frozen_unit_cost" readonly="shipment_state != 'draft'"/>
             <field name="cost_source" readonly="shipment_state != 'draft'"/>
             <field name="cost_approved" readonly="shipment_state != 'draft'"/>
+            <field name="missing_cost" readonly="shipment_state != 'draft'"/>
             <field name="total_cost" readonly="shipment_state != 'draft'"/>
             <field name="cost_capture_date" readonly="shipment_state != 'draft'"/>
-            <field name="missing_cost" readonly="shipment_state != 'draft'"/>
             <field name="cost_review_note" readonly="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
             <field name="use_alternative_cost" readonly="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
             <field name="proposed_unit_cost" readonly="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
@@ -233,12 +236,14 @@
                   <field name="asin"/>
                   <field name="planned_provided"/>
                   <field name="planned_qty"/>
+                  <field name="planned_difference"/>
                   <field name="actual_qty"/>
                   <field name="packed_qty"/>
                   <field name="uom_id"/>
                   <field name="frozen_unit_cost"/>
                   <field name="cost_source"/>
                   <field name="cost_approved"/>
+                  <field name="missing_cost"/>
                   <field name="total_cost"/>
                   <button name="action_approve_cost" type="object" string="Review cost" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
                 </list>

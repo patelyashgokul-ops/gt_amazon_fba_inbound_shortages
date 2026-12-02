@@ -30,7 +30,7 @@ class Attachment(models.Model):
                     old.check_access('write')
                 if new:
                     new.check_access('write')
-                if vals.get('public') or vals.get('access_token'):
+                if vals.get('public', r.public) or vals.get('access_token', r.access_token):
                     raise AccessError(_('FBA attachments cannot be published or shared by token.'))
                 if old and ('res_model' in vals or 'res_id' in vals) and (vals.get('res_model', r.res_model), vals.get('res_id', r.res_id)) != (r.res_model, r.res_id):
                     raise AccessError(_('FBA attachment reassignment is prohibited.'))
