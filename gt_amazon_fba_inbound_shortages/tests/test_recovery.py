@@ -2,6 +2,7 @@
 from odoo import Command, fields
 from odoo.tests import tagged
 from odoo.exceptions import AccessError, UserError, ValidationError
+from psycopg2 import IntegrityError
 from .test_claims import TestClaims
 from .common import FbaCase
 
@@ -95,3 +96,40 @@ class TestRecovery(FbaCase):
         self.assertEqual(c.recovery_summary['net_cash'], 5)
 
 
+
+    def test_p5_duplicate_payment(self):
+        c = self.submitted()
+        self.post(self.recovery(c))
+        self.assert_blocked(IntegrityError, lambda: self.recovery(c))
+        self.assertEqual(c.recovery_summary['net_cash'], 4)
+        self.assertEqual(c.recovery_summary['recovered'], 1)
+
+    def test_p5_identity_whole_units_and_evidence(self):
+        c = self.submitted()
+        for qty in (-1, 0.5):
+            self.assert_blocked(ValidationError, lambda: self.recovery(c, qty=qty))
+        r = self.recovery(c)
+        self.assert_blocked(ValidationError, lambda: r.line_ids.write({'identity': 'OTHER-FNSKU'}))
+        r.write({'evidence_ids': [Command.clear()]})
+        self.assert_blocked(ValidationError, r.action_submit_for_verification)
+
+    def test_p5_inventory_and_separate_cash(self):
+        c = self.submitted()
+        physical = self.recovery(c, kind='found', amount=0)
+        self.post(physical)
+        self.assertEqual(c.recovery_summary['inventory_cost'], 5)
+        self.assertEqual(c.recovery_summary['net_cash'], 0)
+        cash = self.recovery(c, qty=0, amount=20, ref='SYNTHETIC-CASH-ONLY')
+        cash.line_ids.unlink()
+        self.post(cash)
+        self.assertEqual(cash.unallocated_cash, 20)
+        self.assertEqual(c.recovery_summary['net_cash'], 20)
+        self.assertEqual(c.recovery_summary['unresolved'], 1)
+
+    def test_p5_cash_allocation_excess(self):
+        c = self.submitted()
+        r = self.recovery(c)
+        r.line_ids.write({'cash_amount': 5})
+        self.assert_blocked(ValidationError, r.action_submit_for_verification)
+        self.assertEqual(r.state, 'draft')
+        self.assertEqual(c.recovery_summary['recovered'], 0)
