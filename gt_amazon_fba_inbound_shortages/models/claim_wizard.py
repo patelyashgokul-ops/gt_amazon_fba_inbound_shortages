@@ -9,6 +9,7 @@ OPERATIONS = [('deadline', 'Verify Policy Anchor and Recalculate Deadline'), ('r
     ('response', 'Record Genuine Amazon Response'), ('additional', 'Request Additional Evidence'),
     ('followup', 'Schedule Follow-up'), ('correct_case', 'Correct External Case Identifier'),
     ('material', 'Review Material Source Change'), ('exception', 'Policy-supported Requirement Alternative'),
+    ('supplement', 'Record Manual Supplemental Document Submission'),
     ('evidence_reject', 'Reject Evidence')]
 
 
@@ -93,9 +94,20 @@ class ClaimWizard(models.TransientModel):
             if not c.submitted_revision_id or not c.material_changes:
                 raise UserError(_('There is no submitted case source change to review.'))
             current = c.shipment_id.current_reconciliation_id
-            current._validate_ready(check_review=True)
+            if current.coverage_status != 'complete' or not current.status_verified or current.amazon_status != 'closed':
+                raise UserError(_('Review the exact current complete receipt and verified receiving status first.'))
             c._event('source', 'Manager reviewed material change against preserved submitted revision: %s' % self.reason)
             c._put({'material_changes': False})
+        elif operation == 'supplement':
+            rev = c.revision_id
+            if not c.submitted_revision_id or rev.snapshot.get('package_kind') != 'supplement' or rev.status != 'approved':
+                raise UserError(_('Approve a supplemental evidence revision for this existing case first.'))
+            if not self.external_reference or self.date > fields.Date.today():
+                raise UserError(_('Document the actual non-future supplemental submission and external reference.'))
+            rev.evidence_ids._verify_integrity()
+            rev._update({'status': 'submitted'})
+            c._put({'state': 'awaiting'})
+            c._event('provided', 'Supplemental revision %s manually provided on %s: %s' % (rev.number, self.date, self.reason), external_reference=self.external_reference)
         elif operation == 'exception':
             c._editable()
             r = self.requirement_id

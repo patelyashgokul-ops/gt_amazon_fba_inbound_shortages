@@ -33,6 +33,7 @@
             <div style="text-align:right;color:#617786;font-size:10px">Golok Technology · Application-generated internal summary</div>
             <img t-if="company.logo" t-att-src="image_data_uri(company.logo)" style="max-height:45px;max-width:150px"/>
             <h1>Amazon FBA Inbound Shortage — Claim Summary</h1>
+            <p t-if="s.get('package_kind') == 'supplement'"><strong>SUPPLEMENTAL EVIDENCE ONLY</strong> · Existing case <span t-esc="s.get('case_id')"/> · Baseline revision R<span t-esc="s.get('baseline_revision')"/>. Original submitted shortage quantities are shown for reference.</p>
             <div t-if="o.status in ('withdrawn','superseded')" style="border:2px solid #a64b22;padding:8px;font-size:17px">HISTORICAL — WITHDRAWN OR SUPERSEDED INTERNAL APPROVAL</div>
             <table><tbody>
               <tr><td><strong>Seller company</strong><br/><span t-esc="s['company']"/></td><td><strong>Claim / revision</strong><br/><span t-esc="s['claim']"/> / R<span t-esc="o.number"/></td><td><strong>Generated</strong><br/><span t-esc="generated_at"/></td></tr>

@@ -193,7 +193,7 @@ class Checklist(models.Model):
     _requirement_unique = models.UniqueIndex("(claim_id, requirement_id, COALESCE(line_id, 0), COALESCE(carton_id, 0)) WHERE active AND requirement_id IS NOT NULL", 'Requirement scope already exists.')
 
     def write(self, vals):
-        self.claim_id._editable()
+        self._editable_requirement()
         if set(vals) - {'evidence_ids', 'missing_reason'}:
             raise AccessError(_('Requirement verification and policy facts are controlled.'))
         result = self._update(vals)

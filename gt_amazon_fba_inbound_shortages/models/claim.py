@@ -320,6 +320,55 @@ class Claim(models.Model):
             self.revision_id._update({'status': 'withdrawn'})
         self._put({'revision_id': False, 'approved_at': False, 'approved_by': False})
 
+    def action_approve_supplement(self):
+        manager(self.env)
+        self.ensure_one()
+        self._lock()
+        if self.state != 'additional' or not self.submitted_revision_id:
+            raise UserError(_('Supplemental evidence approval requires an existing submitted case with additional documents requested.'))
+        if self.material_changes or self.policy_id.verification != 'verified':
+            raise UserError(_('Review material source changes and verify the applicable response policy before supplemental approval.'))
+        original = self.submitted_revision_id
+        frozen_evidence = self.revision_ids.evidence_ids
+        new_evidence = self.evidence_ids.filtered(lambda e: e not in frozen_evidence and e.external_share and not e.confidential and e.status == 'verified')
+        if not new_evidence:
+            raise UserError(_('Verify new submission-authorized supplemental evidence first.'))
+        new_evidence._verify_integrity()
+        frozen_req = {item['id'] for rev in self.revision_ids for item in rev.snapshot.get('checklist', [])}
+        requirements = self.checklist_ids.filtered(lambda r: r.id not in frozen_req)
+        if not requirements:
+            raise UserError(_('Record the actual additional document request before preparing its supplement.'))
+        requirements._validate_satisfaction()
+        snapshot = dict(original.snapshot)
+        snapshot.update(package_kind='supplement', baseline_revision=original.number,
+            baseline_fingerprint=original.fingerprint, case_id=self.case_id,
+            evidence=[e._snapshot() for e in new_evidence], checklist=[r._snapshot() for r in requirements],
+            approval_date=str(fields.Datetime.now()), approved_by=self.env.user.name,
+            approval_notes=self.approval_notes or '',
+            investigation='Supplemental evidence only for existing case %s. %s' % (self.case_id, self.investigation_notes or ''))
+        rev = self.env['gt.fba.claim.revision']._insert({'claim_id': self.id, 'company_id': self.company_id.id,
+            'number': max(self.revision_ids.mapped('number')) + 1, 'previous_id': self.revision_ids.sorted('number')[-1:].id,
+            'reconciliation_id': original.reconciliation_id.id, 'receipt_id': original.receipt_id.id,
+            'snapshot': snapshot, 'fingerprint': digest(canonical(snapshot).encode()),
+            'approved_qty': original.approved_qty, 'cost_basis': original.cost_basis,
+            'currency_id': self.currency_id.id, 'approved_by': self.env.uid, 'approved_at': fields.Datetime.now(),
+            'status': 'approved', 'evidence_ids': [Command.set(new_evidence.ids)]})
+        self._put({'revision_id': rev.id})
+        self._event('approved', 'Supplemental evidence revision %s approved for the existing case; submitted shortage baseline unchanged.' % rev.number)
+        return True
+
+    def action_record_supplement(self):
+        return self._wizard('supplement')
+
+    def action_review_material_change(self):
+        return self._wizard('material')
+
+    def action_correct_case_id(self):
+        return self._wizard('correct_case')
+
+    def action_review_policy_alternative(self):
+        return self._wizard('exception')
+
     def _source_changed(self):
         self.ensure_one()
         if self.reconciliation_id == self.shipment_id.current_reconciliation_id:
