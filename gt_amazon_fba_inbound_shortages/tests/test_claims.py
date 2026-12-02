@@ -334,6 +334,123 @@ class TestClaims(FbaCase):
         self.assertFalse(c.submission_date)
         self.assertFalse(any(k.startswith('gt.fba.recovery') for k in self.env.registry.models))
 
+    def test_T02_incomplete_coverage(self):
+        r=TestReconciliation.partial(self)
+        self.assertEqual(r.coverage_status,'incomplete')
+        self.fail(UserError,r.shipment_id.action_prepare_claim)
+
+    def test_T15_currency_rounding_fractional_cost(self):
+        other=self.shipment(); l=self.line(other,10); self.pack(l)
+        l.write({'use_alternative_cost':True,'proposed_unit_cost':1.23,'cost_review_note':'SYNTHETIC verified fractional unit cost.'})
+        self.approve(other); other.action_prepare_dispatch(); other.action_freeze_dispatch()
+        self.s=other; c=self.prepare()
+        c.line_ids.write({'approved_qty':2})
+        self.assertEqual(c.cost_basis,self.company.currency_id.round(2*1.23))
+
+    def test_T36_T80_upload_package_limits(self):
+        c=self.prepare(); self.account.evidence_max_mb=1
+        self.fail(ValidationError,lambda:self.evidence(c,upload=base64.b64encode(b'X'*(1024*1024+1))))
+        self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
+        self.account.package_max_files=4
+        self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
+        self.assertFalse(c.export_ids.filtered(lambda e:e.status=='success'))
+        self.fail(ValidationError,lambda:self.account.write({'package_max_mb':101}))
+
+    def test_T43_T44_optional_and_scoped_requirements(self):
+        c=self.prepare();p=self.policy()
+        p.requirement_ids[-1].write({'mandatory':False,'scope':'sku'})
+        p.action_verify_policy();c._set_deadline(fields.Date.today()-timedelta(days=1),'SYNTHETIC verified scope anchor.')
+        self.complete(c,4);self.assertEqual((c.required_count,c.evidence_pct),(4,100))
+        req=c.checklist_ids[-1];e=self.evidence(c,'delivery');e.action_verify_evidence()
+        self.fail(ValidationError,lambda:req.write({'evidence_ids':[Command.set(e.ids)]}))
+        e2=self.evidence(c,'delivery',line_ids=[Command.set(c.line_ids.ids)]);e2.action_verify_evidence()
+        req.write({'evidence_ids':[Command.set(e2.ids)]});req.action_verify_requirement()
+        self.assertEqual(c.verified_count,4)
+
+    def test_T48_supported_alternative(self):
+        c=self.prepare();p=self.policy()
+        p.requirement_ids[0].write({'alternative_allowed':True,'alternative_reference':'SYNTHETIC policy explicitly permits non-applicability for this fixture only.'})
+        p.action_verify_policy(); c._set_deadline(fields.Date.today()-timedelta(days=1),'SYNTHETIC verified anchor.')
+        req=c.checklist_ids[0]
+        self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'exception','reason':'SYNTHETIC policy-supported alternative review.','requirement_id':req.id}).action_execute()
+        self.assertEqual(req.status,'exception');self.assertEqual(c.verified_count,1)
+
+    def test_T49_supersede_unapproved_document(self):
+        c=self.prepare();old=self.evidence(c);old.action_verify_evidence()
+        new=self.evidence(c,supersedes_id=old.id);new.action_verify_evidence()
+        original=bytes(old.attachment_id.raw);old.action_supersede_evidence()
+        self.assertEqual(old.status,'superseded');self.assertEqual(bytes(old.attachment_id.raw),original)
+
+    def test_T53_T55_T56_T57_approval_revalidates(self):
+        c=self.prepare();self.configure(c);self.complete(c);c.line_ids.write({'approved_qty':2});c.action_submit_for_review()
+        c._put({'deadline_verified':False})
+        self.fail(UserError,c.action_approve_claim);c._put({'deadline_verified':True})
+        c._put({'stale':True});self.fail(UserError,c.action_approve_claim);c._put({'stale':False})
+        c.line_ids._update({'approved_qty':0});self.fail(UserError,c.action_approve_claim)
+        self.fail(AccessError,lambda:c.with_user(self.operator).action_approve_claim())
+
+    def test_T66_resolved_shortage_refresh(self):
+        c=self.approved();rev=c.revision_id
+        self.batch(qty=10,asof='2026-11-02 12:00:00').action_apply()
+        r=self.s.current_reconciliation_id;self.review(r,'reviewed')
+        c.action_refresh_claim_from_reconciliation()
+        self.assertEqual((c.proposed_qty,c.approved_qty),(0,0));self.assertEqual(rev.approved_qty,2)
+        self.fail(UserError,c.action_submit_for_review)
+
+    def test_T30_historical_outside_window_recording(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        e=self.evidence(c,'correspondence');e.action_verify_evidence()
+        c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
+        date=c.earliest_date-timedelta(days=1)
+        self.fail(UserError,lambda:c._record_submission('HIST-0001',date,'Synthetic ordinary out-of-window record.'))
+        c._record_submission('HIST-0001',date,'SYNTHETIC explicit historical manager review with correspondence; no timeliness assertion.',historical=True,evidence=e)
+        self.assertEqual(c.submission_date,date)
+        self.assertTrue(c.event_ids.filtered(lambda e:'Historical outside-window' in e.summary))
+
+    def test_T90_conflicting_case_id_constraint(self):
+        from psycopg2 import IntegrityError
+        c=self.approved();c._record_submission('000DUPLICATE',fields.Date.today(),'SYNTHETIC first case.')
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        second=self.prepare();second._set_deadline(fields.Date.today()-timedelta(days=1),'SYNTHETIC second verified anchor.')
+        self.complete(second);second.line_ids.write({'approved_qty':2});second.action_submit_for_review();second.action_approve_claim()
+        with self.assertRaises(IntegrityError),self.env.cr.savepoint():
+            second._record_submission('000DUPLICATE',fields.Date.today(),'SYNTHETIC conflicting case.')
+            second.flush_recordset()
+
+    def test_T94_supplement_preserves_original_baseline(self):
+        c=self.approved();c._record_submission('SUPPLEMENT-0001',fields.Date.today(),'SYNTHETIC manual original case.')
+        original=c.submitted_revision_id; original_snapshot=original.snapshot
+        self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'additional',
+            'reason':'SYNTHETIC request for supplementary source.','external_reference':'SYNTHETIC-REQ-01',
+            'next_followup':fields.Date.today()+timedelta(days=2),'owner_id':self.manager.id,'requested_category':'additional'}).action_execute()
+        e=self.evidence(c,'additional');e.action_verify_evidence()
+        req=c.checklist_ids.filtered(lambda r:not r.requirement_id)
+        req.write({'evidence_ids':[Command.set(e.ids)]});req.action_verify_requirement()
+        c.action_approve_supplement();supp=c.revision_id
+        self.assertEqual(supp.snapshot['package_kind'],'supplement');self.assertEqual(supp.evidence_ids,e)
+        self.assertEqual(c.submitted_revision_id,original);self.assertEqual(original.snapshot,original_snapshot)
+        self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'supplement',
+            'reason':'SYNTHETIC manually provided additional file.','external_reference':'SYNTHETIC-PROVIDED-01'}).action_execute()
+        self.assertEqual(c.state,'awaiting');self.assertEqual(c.case_id,'SUPPLEMENT-0001')
+        self.assertEqual(c.recovery_contract()['submitted_revision_id'],original.id)
+
+    def test_T81_T82_confidential_not_exported(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        private=self.evidence(c,'additional',confidential=True,external_share=False);private.action_verify_evidence()
+        c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
+        self.assertNotIn(private,c.revision_id.evidence_ids)
+        self.assertNotIn(private.id,[e['id'] for e in c.revision_id.snapshot['evidence']])
+
+    def test_T72_frozen_report_and_malicious_text_escaping(self):
+        c=self.prepare();self.configure(c);self.complete(c)
+        c.investigation_notes='<script>forged()</script> SYNTHETIC text must be escaped.'
+        c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim();rev=c.revision_id
+        html,_=self.menv['ir.actions.report']._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids)
+        self.assertIn(b'&lt;script&gt;',html);self.assertNotIn(b'<script>forged()',html)
+        self.product.name='ALTERED LIVE NAME'
+        html2,_=self.menv['ir.actions.report']._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids)
+        self.assertNotIn(b'ALTERED LIVE NAME',html2)
+
 
 @tagged('post_install','-at_install','fba_phase4')
 class TestClaimDemo(TestReconciliationDemo):
