@@ -107,3 +107,42 @@ class TestRecoveryOperations(FbaCase):
         self.assert_blocked(AccessError, lambda: w.with_user(self.operator).action_execute())
         self.assert_blocked(AccessError, lambda: c.recovery_review_ids.write({'state': 'authorized'}))
         self.assert_blocked(AccessError, lambda: self.menv['gt.fba.recovery.event'].create({'kind': 'forged'}))
+    def test_submitted_amendment_and_later_cash_allocation(self):
+        import json
+        c = self.submitted()
+        original = c.submitted_revision_id
+        payment = self.recovery(c, qty=0, amount=20)
+        payment.line_ids.unlink()
+        self.post(payment)
+        self.assertEqual(c.unallocated_cash, 20)
+        self.decision(c, 'allocate', payment_id=payment.id, identity=c.line_ids.identity,
+            quantity=1, cash_amount=7, external_reference='SYNTHETIC-ALLOCATION-1').action_execute()
+        self.assertEqual((c.actual_net_cash, c.total_recovered_units, c.unallocated_cash), (20, 1, 13))
+        self.assert_blocked(ValidationError, self.decision(c, 'allocate', payment_id=payment.id,
+            identity=c.line_ids.identity, quantity=1, cash_amount=14, external_reference='SYNTHETIC-OVER-ALLOCATE').action_execute)
+        self.decision(c, 'amendment', amendment_mode='replace', quantity_map=json.dumps({c.line_ids.identity: 3}),
+            external_reference='SYNTHETIC-REPLACEMENT-SUBMISSION').action_execute()
+        self.assertEqual(c.effective_submitted_units, 3)
+        self.assertEqual(c.submitted_revision_id, original)
+        self.assertEqual(original.approved_qty, 2)
+        self.assertEqual(len(c.amendment_ids), 1)
+        self.assert_blocked(ValidationError, self.decision(c, 'amendment', amendment_mode='replace',
+            quantity_map=json.dumps({c.line_ids.identity: 0}), external_reference='SYNTHETIC-INVALID-REDUCTION').action_execute)
+
+    def test_currency_conversion_freezes_and_reversal_dimensions(self):
+        from datetime import timedelta
+        c = self.submitted()
+        eur = self.env.ref('base.EUR')
+        self.env['res.currency.rate'].create({'currency_id': eur.id, 'company_id': c.company_id.id,
+            'name': fields.Date.today() - timedelta(days=1), 'rate': 0.5})
+        self.env['res.currency.rate'].create({'currency_id': c.currency_id.id, 'company_id': c.company_id.id,
+            'name': fields.Date.today() - timedelta(days=1), 'rate': 1})
+        r = self.recovery(c)
+        r.write({'currency_id': eur.id})
+        self.post(r)
+        frozen = r.company_amount
+        self.assertEqual(frozen, eur._convert(4, c.currency_id, c.company_id, r.recovery_date))
+        self.env['res.currency.rate'].create({'currency_id': eur.id, 'company_id': c.company_id.id,
+            'name': fields.Date.today(), 'rate': 0.25})
+        self.assertEqual(r.company_amount, frozen)
+        self.assert_blocked(AccessError, lambda: r.write({'exchange_rate': 99}))

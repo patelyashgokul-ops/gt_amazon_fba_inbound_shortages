@@ -15,3 +15,4 @@ from . import test_recovery
 from . import test_recovery_concurrency
 from . import test_recovery_operations
 from . import test_recovery_demo
+from . import test_recovery_ui
