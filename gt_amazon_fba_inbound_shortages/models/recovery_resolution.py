@@ -342,3 +342,36 @@ class RecoveryEventExtended(models.Model):
     reason = fields.Text()
     previous_values = fields.Json()
     result_values = fields.Json()
+
+
+class RecoveryReporting(models.Model):
+    _inherit = 'gt.fba.recovery'
+    ledger_gross_cash = fields.Monetary(compute='_cash_ledger', store=True, currency_field='company_currency_id')
+    ledger_cash_reversal = fields.Monetary(compute='_cash_ledger', store=True, currency_field='company_currency_id')
+    ledger_net_cash = fields.Monetary(compute='_cash_ledger', store=True, currency_field='company_currency_id')
+    ledger_unallocated_cash = fields.Monetary(compute='_cash_ledger', store=True, currency_field='company_currency_id')
+    ledger_inventory_units = fields.Float(compute='_cash_ledger', store=True)
+    ledger_cash_units = fields.Float(compute='_cash_ledger', store=True)
+    ledger_cost_equivalent = fields.Monetary(compute='_cash_ledger', store=True, currency_field='company_currency_id')
+
+    @api.depends('state', 'company_amount', 'line_ids.quantity', 'line_ids.cash_amount', 'exchange_rate')
+    def _cash_ledger(self):
+        for r in self:
+            posted = r.state in ('posted', 'fully_reversed')
+            cash = r.recovery_type.startswith('cash')
+            sign = -1 if r.recovery_type.endswith('reverse') else 1
+            r.ledger_gross_cash = r.company_amount if posted and r.recovery_type == 'cash' else 0
+            r.ledger_cash_reversal = r.company_amount if posted and r.recovery_type == 'cash_reverse' else 0
+            r.ledger_net_cash = r.ledger_gross_cash - r.ledger_cash_reversal
+            r.ledger_unallocated_cash = r.company_currency_id.round(r.unallocated_cash * r.exchange_rate) * sign if posted and cash else 0
+            r.ledger_inventory_units = r.units * sign if posted and not cash else 0
+            r.ledger_cash_units = r.units * sign if posted and cash else 0
+            r.ledger_cost_equivalent = r.cost_equivalent * sign if posted else 0
+
+    def _read_group(self, domain, groupby=(), aggregates=(), **kwargs):
+        money = {'ledger_gross_cash', 'ledger_cash_reversal', 'ledger_net_cash', 'ledger_unallocated_cash', 'ledger_cost_equivalent', 'company_amount'}
+        if any(a.split(':')[0] in money for a in aggregates) and len(super()._read_group(domain, ['company_id'], ['__count'])) > 1:
+            raise UserError(_('Select one company for monetary recovery analysis.'))
+        if any(a.split(':')[0] == 'amount' for a in aggregates) and len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
+            raise UserError(_('Do not aggregate different original currencies.'))
+        return super()._read_group(domain, groupby, aggregates, **kwargs)

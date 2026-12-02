@@ -74,7 +74,7 @@ class Recovery(models.Model):
     def create(self, vals_list):
         operator(self.env)
         result = self.browse()
-        allowed = {'claim_id', 'company_id', 'recovery_type', 'recovery_date', 'external_reference', 'source', 'notes', 'currency_id', 'amount', 'evidence_ids', 'line_ids', 'user_id', 'reversal_of_id', 'reversal_reason'}
+        allowed = {'claim_id', 'company_id', 'recovery_type', 'recovery_date', 'external_reference', 'source', 'notes', 'currency_id', 'amount', 'evidence_ids', 'line_ids', 'user_id', 'reversal_of_id', 'reversal_reason', 'external_transaction_date', 'amazon_reason', 'allocation_basis'}
         for incoming in vals_list:
             if set(incoming) - allowed:
                 raise AccessError(_('Recovery lifecycle and valuation are controlled.'))
@@ -107,7 +107,7 @@ class Recovery(models.Model):
 
     def write(self, vals):
         self._lock()
-        if any(r.state != 'draft' for r in self) or set(vals) - {'source', 'notes', 'recovery_date', 'external_reference', 'currency_id', 'amount', 'evidence_ids', 'line_ids', 'reversal_reason'}:
+        if any(r.state != 'draft' for r in self) or set(vals) - {'source', 'notes', 'recovery_date', 'external_reference', 'currency_id', 'amount', 'evidence_ids', 'line_ids', 'reversal_reason', 'external_transaction_date', 'amazon_reason', 'allocation_basis'}:
             raise AccessError(_('Only draft preparation facts may be edited.'))
         return super().write(vals)
 
@@ -269,7 +269,7 @@ class RecoveryLine(models.Model):
         if 'quantity' in vals:
             whole(vals['quantity'], positive=False)
         self.recovery_id._lock()
-        if any(r.state != 'draft' for r in self.recovery_id) or set(vals) - {'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference'}:
+        if any(r.state != 'draft' for r in self.recovery_id) or set(vals) - {'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference', 'receipt_id', 'review_id'}:
             raise AccessError(_('Posted or reviewed allocations are immutable.'))
         return super().write(vals)
 
