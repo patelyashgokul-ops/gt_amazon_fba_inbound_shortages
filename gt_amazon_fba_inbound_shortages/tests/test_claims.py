@@ -451,6 +451,13 @@ class TestClaims(FbaCase):
         html2,_=self.menv['ir.actions.report']._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids)
         self.assertNotIn(b'ALTERED LIVE NAME',html2)
 
+    def test_T71_draft_report_clearly_marked(self):
+        c=self.prepare()
+        html,_=self.menv['ir.actions.report']._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_draft',c.ids)
+        self.assertIn(b'DRAFT',html);self.assertIn(b'NOT APPROVED FOR SUBMISSION',html)
+        pdf,kind=self.menv['ir.actions.report'].with_context(force_report_rendering=True)._render_qweb_pdf('gt_amazon_fba_inbound_shortages.report_claim_draft',c.ids)
+        self.assertEqual(kind,'pdf');self.assertTrue(pdf.startswith(b'%PDF-'))
+
 
 @tagged('post_install','-at_install','fba_phase4')
 class TestClaimDemo(TestReconciliationDemo):

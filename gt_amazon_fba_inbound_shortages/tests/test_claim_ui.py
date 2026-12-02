@@ -37,6 +37,7 @@ class TestClaimUI(FbaCase, HttpCase):
           }throw new Error('Claim workflow timed out: '+document.body.innerText.slice(-3000));};
           const visible=selector=>Array.from(document.querySelectorAll(selector)).find(e=>e.offsetParent!==null);
           (await wait(()=>visible('button[name="action_start_investigation"]'))).click();
+          await wait(()=>!visible('button[name="action_start_investigation"]'));
           (await wait(()=>visible('button[name="action_submit_for_review"]'))).click();
           (await wait(()=>visible('button[name="action_approve_claim"]'))).click();
           const submit=await wait(()=>visible('button[name="action_record_external_submission"]'));
@@ -73,6 +74,5 @@ class TestClaimUI(FbaCase, HttpCase):
         self.assertEqual(self.url_open('/web/content/%s?download=true'%attachment.id).status_code,200)
         # A company-restricted unrelated manager receives no document bytes.
         self.authenticate(self.operator.login,self.operator.login)
-        self.operator.company_ids=self.other
-        self.operator.company_id=self.other
+        self.operator.write({'company_ids':[(6,0,self.other.ids)],'company_id':self.other.id})
         self.assertNotEqual(self.url_open('/web/content/%s?download=true'%attachment.id).status_code,200)

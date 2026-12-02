@@ -86,5 +86,26 @@
       }
     </script></head><body style="margin:0;font-family:Arial,sans-serif" t-att-onload="'subst()' if subst else None"><t t-out="body"/></body></html>
   </template>
+  <record id="report_claim_draft" model="ir.actions.report">
+    <field name="name">Draft internal claim summary</field><field name="model">gt.fba.claim</field>
+    <field name="report_type">qweb-pdf</field><field name="report_name">gt_amazon_fba_inbound_shortages.claim_draft</field>
+    <field name="paperformat_id" ref="claim_paperformat"/>
+  </record>
+  <template id="claim_draft">
+    <html><head><meta charset="utf-8"/></head><body><main><t t-foreach="docs" t-as="c">
+      <div class="article" t-att-data-oe-model="c._name" t-att-data-oe-id="c.id" style="font-family:Arial;font-size:12px">
+        <h1 style="color:#9b5224">DRAFT — NOT APPROVED FOR SUBMISSION</h1>
+        <h2>Amazon FBA Inbound Shortage — Claim Summary</h2>
+        <p>Golok Technology application-generated internal draft</p>
+        <p><span t-field="c.company_id.name"/> · <span t-field="c.name"/> · <span t-field="c.amazon_shipment_id"/></p>
+        <p>Deadline: <span t-field="c.deadline_status"/>. Unknown deadlines do not establish eligibility.</p>
+        <table style="width:100%;border-collapse:collapse"><thead><tr><th>Merchant SKU</th><th>FNSKU</th><th>Observed shortage</th><th>Proposed units</th><th>Prepared approval units</th></tr></thead><tbody>
+          <tr t-foreach="c.line_ids" t-as="l"><td t-field="l.merchant_sku"/><td t-field="l.fnsku"/><td t-field="l.original_shortage"/><td t-field="l.proposed_qty"/><td t-field="l.approved_qty"/></tr>
+        </tbody></table>
+        <p t-field="c.investigation_notes"/>
+        <p t-out="disclaimer"/>
+      </div>
+    </t></main></body></html>
+  </template>
 </odoo>
 

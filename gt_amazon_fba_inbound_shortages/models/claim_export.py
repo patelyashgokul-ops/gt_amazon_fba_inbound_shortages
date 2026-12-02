@@ -171,6 +171,15 @@ class ClaimPackage(models.Model):
     def action_export_claim_package(self):
         return self._run_claim_export('zip')
 
+    def action_generate_draft_pdf(self):
+        from .receipt import operator
+        operator(self.env)
+        self.ensure_one()
+        self._allowed_company()
+        if self.submitted_revision_id or self.state in ('approved', 'cancelled', 'resolved'):
+            raise UserError(_('Draft reports are available during unsubmitted claim preparation.'))
+        return self.env.ref('gt_amazon_fba_inbound_shortages.report_claim_draft').report_action(self)
+
 
 class ClaimReport(models.AbstractModel):
     _name = 'report.gt_amazon_fba_inbound_shortages.claim_summary'
@@ -191,6 +200,16 @@ class ClaimReportLayout(models.Model):
     _inherit = 'ir.actions.report'
 
     def _get_layout(self):
-        if len(self) == 1 and self.report_name == 'gt_amazon_fba_inbound_shortages.claim_summary':
+        if len(self) == 1 and self.report_name in ('gt_amazon_fba_inbound_shortages.claim_summary', 'gt_amazon_fba_inbound_shortages.claim_draft'):
             return self.env.ref('gt_amazon_fba_inbound_shortages.claim_minimal_layout')
         return super()._get_layout()
+
+
+class DraftReport(models.AbstractModel):
+    _name = 'report.gt_amazon_fba_inbound_shortages.claim_draft'
+    _description = 'Watermarked internal draft claim report'
+
+    def _get_report_values(self, docids, data=None):
+        claims = self.env['gt.fba.claim'].browse(docids)
+        claims._allowed_company()
+        return {'docs': claims, 'doc_ids': claims.ids, 'doc_model': 'gt.fba.claim', 'disclaimer': DISCLAIMER}
