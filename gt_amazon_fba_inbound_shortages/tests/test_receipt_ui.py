@@ -28,11 +28,12 @@ class TestReceiptUI(FbaCase, HttpCase):
                 throw new Error('Receipt browser workflow timed out');
             };
             const input=await waitFor(()=>document.querySelector('.o_field_widget[name="upload"] input[type="file"]'));
+            console.log('Receipt upload field rendered');
             const data=new DataTransfer();
             data.items.add(new File([SOURCE],'synthetic_browser_receipt.csv',{type:'text/csv'}));
             input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));
-            await waitFor(()=>document.querySelector('.o_field_widget[name="filename"]') || document.body.innerText.includes('synthetic_browser_receipt.csv'));
-            await new Promise(r=>setTimeout(r,600));
+            await waitFor(()=>document.querySelector('.o_field_widget[name="upload"] .o_clear_file_button'));
+            console.log('Receipt upload selected');
             (await waitFor(()=>document.querySelector('button[name="action_preview"]'))).click();
             await waitFor(()=>document.body.innerText.includes('Receipt Lines') && document.body.innerText.includes('Preview only'));
             console.log('Browser uploaded real file; preview rendered without activation');
