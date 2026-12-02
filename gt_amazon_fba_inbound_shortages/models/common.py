@@ -7,7 +7,7 @@ PREFIX = 'gt_amazon_fba_inbound_shortages.'
 
 
 def manager(env):
-    if not env.user.has_group(PREFIX + 'group_manager'):
+    if not env.su and not env.user.has_group(PREFIX + 'group_manager'):
         raise AccessError(_('An authorized FBA manager is required.'))
 
 
