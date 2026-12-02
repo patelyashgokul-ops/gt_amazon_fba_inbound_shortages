@@ -13,9 +13,10 @@
     'data': ['security/groups.xml', 'security/ir.access.csv',
              'security/rules.xml', 'data/sequence.xml', 'views/fba_views.xml',
              'security/receipt_rules.xml', 'views/receipt_views.xml', 'security/reconciliation_rules.xml', 'views/reconciliation_views.xml',
-             'security/claim_access.csv', 'security/claim_rules.xml', 'data/claim_data.xml',
+             'security/claim/ir.access.csv', 'security/claim_rules.xml', 'data/claim_data.xml',
              'views/claim_views.xml', 'report/claim_report.xml'],
     'demo': ['data/demo.xml'],
     'application': True,
     'installable': True,
 }
+

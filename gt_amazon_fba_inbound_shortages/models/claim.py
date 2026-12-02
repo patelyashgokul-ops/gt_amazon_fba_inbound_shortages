@@ -141,12 +141,13 @@ class Claim(models.Model):
                 c[dest] = sum(c.line_ids.mapped(source))
             c.affected_count = len(c.line_ids.filtered(lambda l: l.original_shortage > 0))
 
-    @api.depends('checklist_ids.status', 'checklist_ids.mandatory', 'policy_id.verification')
+    @api.depends('checklist_ids.status', 'checklist_ids.mandatory', 'checklist_ids.active', 'checklist_ids.evidence_ids.status', 'policy_id.verification')
     def _evidence_summary(self):
         for c in self:
-            req = c.checklist_ids.filtered(lambda r: r.mandatory and r.status != 'na')
+            req = c.checklist_ids.filtered(lambda r: r.active and r.mandatory and r.status != 'na')
             c.required_count = len(req)
-            c.verified_count = len(req.filtered(lambda r: r.status in ('verified', 'exception')))
+            c.verified_count = len(req.filtered(lambda r: r.status == 'exception' or
+                r.status == 'verified' and r.evidence_ids and all(e.status == 'verified' for e in r.evidence_ids)))
             c.rejected_count = len(req.filtered(lambda r: r.status == 'rejected'))
             c.missing_count = c.required_count - c.verified_count
             verified_policy = c.policy_id.verification == 'verified'
@@ -537,6 +538,9 @@ class ClaimLine(models.Model):
 
     def write(self, vals):
         self.claim_id._editable()
+        for key in ('proposed_qty', 'approved_qty', 'excluded_qty'):
+            if key in vals:
+                whole(vals[key], key, positive=False)
         allowed = {'proposed_qty', 'approved_qty', 'excluded_qty', 'exclusion_reason', 'investigation_reason', 'notes', 'eligibility'}
         if set(vals) - allowed:
             raise AccessError(_('Claim source quantities, identity and frozen costs are immutable.'))
