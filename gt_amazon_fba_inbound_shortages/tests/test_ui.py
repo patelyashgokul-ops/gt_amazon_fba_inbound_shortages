@@ -25,7 +25,7 @@ class TestFbaUI(FbaCase, HttpCase):
                 }
                 const freeze=await waitFor(()=>document.querySelector('button[name="action_freeze_dispatch"]'));
                 freeze.click();
-                await waitFor(()=>document.body.innerText.includes('Dispatch Frozen'));
+                await waitFor(()=>document.querySelector('.o_arrow_button_current')?.innerText.includes('Dispatch Frozen') && !document.querySelector('button[name="action_freeze_dispatch"]'));
                 if (document.querySelector('.o_error_dialog')) throw new Error('Freeze error dialog');
                 console.log('FBA manager form rendered and dispatch froze successfully');
                 console.log('test successful');
