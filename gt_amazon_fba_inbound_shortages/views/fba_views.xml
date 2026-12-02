@@ -104,7 +104,7 @@
     <field name="arch" type="xml">
       <form>
         <header>
-          <button name="action_approve_cost" type="object" string="Approve documented cost" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+          <button name="action_approve_cost" type="object" string="Approve documented cost" invisible="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
         </header>
         <sheet>
           <group>
@@ -246,7 +246,7 @@
                   <field name="cost_approved"/>
                   <field name="missing_cost"/>
                   <field name="total_cost"/>
-                  <button name="action_approve_cost" type="object" string="Review cost" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+                  <button name="action_review_cost" type="object" string="Review cost" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
                 </list>
               </field>
             </page>

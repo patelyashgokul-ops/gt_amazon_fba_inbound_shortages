@@ -301,6 +301,7 @@ class TestPhase1(FbaCase):
 
     def test_cost_review_prepared_and_currency_rounding(self):
         s=self.shipment();l=self.line(s,3);self.pack(l);s.action_prepare_dispatch()
+        self.assertEqual(l.action_review_cost()['res_id'],l.id)
         l.write({'cost_review_note':'Verified invoice ALT-01 unit cost in company currency','use_alternative_cost':True,'proposed_unit_cost':1.23});l.action_approve_cost()
         self.assertEqual(l.total_cost,self.company.currency_id.round(3*1.23))
         s.external_review_note='Checked external provenance';s.action_review_external();s.action_freeze_dispatch()

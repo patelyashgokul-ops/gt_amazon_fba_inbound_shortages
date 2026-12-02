@@ -509,6 +509,17 @@ class ShipmentLine(models.Model):
             super(ChildModel, r).write({'frozen_unit_cost': cost, 'cost_source': 'verified_alternative' if r.use_alternative_cost else 'standard_estimate', 'cost_capture_date': fields.Datetime.now(), 'cost_approved': True})
         return True
 
+    def action_review_cost(self):
+        manager(self.env)
+        self.ensure_one()
+        self.check_access('write')
+        if self.shipment_id.state not in ('draft', 'prepared'):
+            raise UserError(_('Cost reviews are limited to draft and prepared shipments.'))
+        return {'type': 'ir.actions.act_window', 'name': _('Dispatch cost review'),
+                'res_model': self._name, 'res_id': self.id, 'view_mode': 'form',
+                'views': [(self.env.ref('gt_amazon_fba_inbound_shortages.line_form').id, 'form')],
+                'target': 'new'}
+
     def _snapshot(self):
         self.ensure_one()
         return {'line_id': self.id, 'mapping_id': self.mapping_id.id, 'product_id': self.product_id.id,
