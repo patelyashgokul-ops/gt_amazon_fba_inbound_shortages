@@ -316,7 +316,8 @@ class ImportBatch(models.Model):
                     if len(matches) <= 1:
                         frozen = matches
                         status = 'exact' if frozen else 'unexpected'
-                        key = 'line:%s' % frozen.id if frozen else 'unexpected:%s' % product.id
+                        key = 'line:%s' % frozen.id if frozen else self._unexpected_identity(
+                            product, row.get('sku'), row.get('fnsku'), approved.resulting_mapping_id)
             accepted_unexpected = status == 'unexpected' and len(resolution) == 1
             if status != 'exact' and not accepted_unexpected:
                 errors.append('IDENTITY: %s requires authorized resolution.' % status)
@@ -418,9 +419,16 @@ class ImportBatch(models.Model):
         except ValidationError:
             candidates = sku_maps | fn_maps
             return ('ambiguous' if len(candidates) > 1 else 'unmapped'), empty, frozen.browse(), False
-        dispatched = frozen.filtered(lambda l: l.product_id == mapping.product_id)
         # An alias of a dispatched product needs manual verification against frozen identity.
-        return 'unexpected', mapping.product_id, frozen.browse(), 'unexpected:%s' % mapping.product_id.id
+        return 'unexpected', mapping.product_id, frozen.browse(), self._unexpected_identity(
+            mapping.product_id, sku, fnsku, mapping)
+
+    def _unexpected_identity(self, product, sku, fnsku, mapping):
+        # Several seller SKUs can legitimately map to one Odoo product. Receipt
+        # identity must remain SKU-based rather than collapsing to product_id.
+        return 'unexpected:' + parser.digest({'product': product.id,
+            'sku': mapping.merchant_sku if mapping else sku or '',
+            'fnsku': (mapping.fnsku or '') if mapping else fnsku or ''})
 
     def action_apply(self):
         self.ensure_one()
@@ -615,8 +623,13 @@ class Resolution(models.Model):
             if r.state != 'proposed' or r.line_id.mapping_status == 'conflicting':
                 raise UserError(_('Conflicting identifiers require a corrected source report; only pending proposals can be approved.'))
             r._validate_proposal()
-            mapping = self.env['gt.fba.sku.map'].search([('account_id', '=', r.batch_id.account_id.id),
-                ('product_id', '=', r.product_id.id), ('merchant_sku', '=', r.line_id.merchant_sku)], limit=1)
+            try:
+                mapping = self.env['gt.fba.sku.map'].lookup_exact(r.batch_id.account_id,
+                    r.line_id.merchant_sku, r.line_id.fnsku)
+                if mapping.product_id != r.product_id:
+                    mapping = mapping.browse()
+            except ValidationError:
+                mapping = self.env['gt.fba.sku.map'].browse()
             super(Resolution, r).write({'state': 'approved', 'resolved_by': self.env.uid,
                 'resolved_date': fields.Datetime.now(), 'resulting_mapping_id': mapping.id})
             r.batch_id.message_post(body=_('Source row %s identity approved: %s. Reason: %s') % (r.line_id.source_row, r.product_id.display_name, r.reason))

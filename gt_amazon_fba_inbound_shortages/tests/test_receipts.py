@@ -111,6 +111,20 @@ class TestReceipts(FbaCase):
         self.mapping.active=False
         b=self.batch();self.assertEqual(b.state,'ready');self.assertEqual(b.line_ids.shipment_line_id,self.dispatch)
 
+    def test_distinct_unexpected_skus_same_product(self):
+        product=self.env['product.product'].create({'name':'Unexpected product with separate seller SKUs'})
+        for sku in ('UNEXPECTED-A','UNEXPECTED-B'):self.make_mapping(product,sku)
+        b=self.batch(rows=[self.row(),self.row(sku='UNEXPECTED-A',qty=1),self.row(sku='UNEXPECTED-B',qty=2)])
+        for line in b.line_ids.filtered(lambda l:l.unexpected):
+            r=self.menv['gt.fba.import.resolution'].create({'line_id':line.id,'product_id':product.id,
+                'reason':'Verified separate seller SKU; same product does not imply the same receipt identity.'})
+            r.action_approve()
+        self.assertEqual(b.state,'ready');self.assertEqual(b.duplicate_rows,0)
+        b.action_apply()
+        unexpected=b.line_ids.filtered('unexpected')
+        self.assertEqual(len(set(unexpected.mapped('canonical_identity'))),2)
+        self.assertEqual(b.received_units,11)
+
     def test_T29_account_isolation(self):
         account=self.make_account('Different seller');self.make_mapping(self.product,'CROSS-ACCOUNT',account=account)
         b=self.batch(rows=[self.row(sku='CROSS-ACCOUNT')]);self.assert_blocked(b)
