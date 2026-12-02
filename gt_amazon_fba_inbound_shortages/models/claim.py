@@ -369,6 +369,34 @@ class Claim(models.Model):
     def action_review_policy_alternative(self):
         return self._wizard('exception')
 
+    def _related_action(self, model, ids):
+        self.ensure_one()
+        self._allowed_company()
+        records = self.env[model].browse(ids)
+        records.check_access('read')
+        return {'type': 'ir.actions.act_window', 'res_model': model, 'view_mode': 'list,form', 'domain': [('id', 'in', ids)]}
+
+    def action_open_shipment(self):
+        return self._related_action('gt.fba.shipment', self.shipment_id.ids)
+
+    def action_open_reconciliation(self):
+        return self._related_action('gt.fba.reconciliation', self.reconciliation_id.ids)
+
+    def action_open_cartons(self):
+        return self._related_action('gt.fba.carton', self.shipment_id.carton_ids.ids)
+
+    def action_open_evidence(self):
+        return self._related_action('gt.fba.evidence', self.evidence_ids.ids)
+
+    def action_open_revisions(self):
+        return self._related_action('gt.fba.claim.revision', self.revision_ids.ids)
+
+    def action_open_exports(self):
+        return self._related_action('gt.fba.claim.export', self.export_ids.ids)
+
+    def action_open_events(self):
+        return self._related_action('gt.fba.claim.event', self.event_ids.ids)
+
     def _source_changed(self):
         self.ensure_one()
         if self.reconciliation_id == self.shipment_id.current_reconciliation_id:
