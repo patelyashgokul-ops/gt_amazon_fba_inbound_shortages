@@ -84,6 +84,8 @@ class Shipment(models.Model):
         for vals in vals_list:
             if self._protected() & vals.keys():
                 raise AccessError(_('Shipment lifecycle and snapshot fields are controlled by server actions.'))
+            if {'external_review_note', 'planning_review_note'} & vals.keys():
+                manager(self.env)
             vals = trimmed(vals, ['amazon_shipment_id'])
             company = self.env['res.company'].browse(vals.get('company_id', self.env.company.id))
             if company not in self.env.companies:
@@ -104,6 +106,8 @@ class Shipment(models.Model):
         self._lock()
         if self._protected() & vals.keys():
             raise AccessError(_('Use the controlled shipment actions to change lifecycle or snapshot fields.'))
+        if {'external_review_note', 'planning_review_note'} & vals.keys():
+            manager(self.env)
         if {'company_id', 'account_id', 'source_mode', 'warehouse_id'} & vals.keys():
             if any(r.line_ids or r.source_ids or r.carton_ids for r in self):
                 raise UserError(_('Remove draft details before changing company, seller, warehouse or source mode.'))
@@ -187,7 +191,10 @@ class Shipment(models.Model):
                 [(l.mapping_id.id, l.actual_qty) for l in self.line_ids.sorted('id')]]
 
     def _planning_payload(self):
-        return [(l.id, l.planned_qty, l.actual_qty, l.planned_provided) for l in self.line_ids.sorted('id')]
+        return [self.planning_review_note, [(l.id, l.planned_qty, l.actual_qty, l.planned_provided) for l in self.line_ids.sorted('id')]]
+
+    def _external_review_digest(self):
+        return self._digest([self._external_payload(), self.external_review_note])
 
     def action_review_external(self):
         manager(self.env)
@@ -196,7 +203,7 @@ class Shipment(models.Model):
         if self.state not in ('draft', 'prepared') or self.source_mode != 'external' or not (self.external_review_note or '').strip():
             raise ValidationError(_('An external draft/prepared shipment and a manager review note are required.'))
         self._validate_external()
-        super().write({'external_review_hash': self._digest(self._external_payload())})
+        super().write({'external_review_hash': self._external_review_digest()})
         return True
 
     def action_review_planning(self):
@@ -224,7 +231,7 @@ class Shipment(models.Model):
             raise ValidationError(_('Actual dispatch date and positive product lines are required.'))
         if self.source_mode == 'external':
             self._validate_external()
-            if freeze and self.external_review_hash != self._digest(self._external_payload()):
+            if freeze and self.external_review_hash != self._external_review_digest():
                 raise ValidationError(_('A manager must review the current external dispatch provenance and quantities.'))
         else:
             quantities, refs = self._stock_quantities()

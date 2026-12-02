@@ -27,6 +27,8 @@ class Account(models.Model):
 
     def write(self, vals):
         manager(self.env)
+        if not self:
+            return super().write(vals)
         self._allowed_company()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM gt_fba_account WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(self.ids)])
@@ -70,6 +72,8 @@ class SkuMap(models.Model):
 
     def write(self, vals):
         manager(self.env)
+        if not self:
+            return super().write(vals)
         self._allowed_company()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM gt_fba_sku_map WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(self.ids)])
