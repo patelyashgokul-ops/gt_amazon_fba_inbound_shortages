@@ -70,6 +70,10 @@ class SkuMap(models.Model):
 
     def write(self, vals):
         manager(self.env)
+        self._allowed_company()
+        self.flush_recordset()
+        self.env.cr.execute('SELECT id FROM gt_fba_sku_map WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(self.ids)])
+        self.invalidate_recordset()
         if {'account_id', 'company_id', 'product_id', 'merchant_sku', 'fnsku', 'asin'} & vals.keys():
             if self.env['gt.fba.shipment.line'].search_count([('mapping_id', 'in', self.ids)]):
                 raise UserError(_('Referenced mapping identities are immutable; archive and create a new mapping.'))

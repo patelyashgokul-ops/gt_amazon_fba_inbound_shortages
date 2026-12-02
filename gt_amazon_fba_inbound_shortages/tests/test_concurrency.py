@@ -19,7 +19,7 @@ class TestRealConcurrency(TransactionCase):
         # Registry.cursor is replaced with TestCursor by TransactionCase. The verified
         # registry database connection opens independent real PostgreSQL transactions.
         with self.registry._db.cursor() as cr:
-            env=api.Environment(cr,1,{'tracking_disable':True})
+            env=api.Environment(cr,1,{'tracking_disable':True,'no_reset_password':True})
             company=env.company
             wh=env['stock.warehouse'].search([('company_id','=',company.id)],limit=1)
             key=uuid4().hex[:12]
@@ -69,7 +69,7 @@ class TestRealConcurrency(TransactionCase):
                     except (IntegrityError,UserError) as e:
                         cr.rollback()
                         return (type(e).__name__,pid,retries)
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with self.registry_test_mode(), ThreadPoolExecutor(max_workers=2) as pool:
             tasks=[pool.submit(worker,op) for op in operations]
             result=[t.result(timeout=45) for t in tasks]
         self.assertNotEqual(result[0][1],result[1][1], 'Workers must use separate PostgreSQL sessions')

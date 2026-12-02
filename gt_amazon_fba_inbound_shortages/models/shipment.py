@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 from collections import defaultdict
 
 from odoo import api, fields, models, _
@@ -284,6 +285,11 @@ class Shipment(models.Model):
                 moves.invalidate_recordset()
                 move_lines.invalidate_recordset()
             self.line_ids.invalidate_recordset()
+            mappings = self.line_ids.mapping_id.sorted('id')
+            if mappings:
+                mappings.flush_recordset()
+                self.env.cr.execute('SELECT id FROM gt_fba_sku_map WHERE id IN %s ORDER BY id FOR UPDATE', [tuple(mappings.ids)])
+                mappings.invalidate_recordset()
             self._validate_dispatch(freeze=True)
             date = fields.Datetime.now()
             payload = {
@@ -405,6 +411,8 @@ class ShipmentLine(models.Model):
         vals = dict(vals)
         mapping = self.env['gt.fba.sku.map'].browse(vals['mapping_id'])
         mapping._allowed_company()
+        self.env.cr.execute('SELECT id FROM gt_fba_sku_map WHERE id=%s FOR UPDATE', [mapping.id])
+        mapping.invalidate_recordset()
         company = self.env['gt.fba.shipment'].browse(vals['shipment_id']).company_id
         vals.update(product_id=mapping.product_id.id, merchant_sku=mapping.merchant_sku, fnsku=mapping.fnsku,
                     asin=mapping.asin, uom_id=mapping.product_id.uom_id.id,
@@ -467,7 +475,7 @@ class ShipmentLine(models.Model):
             if r.shipment_id.state not in ('draft', 'prepared') or not (r.cost_review_note or '').strip():
                 raise ValidationError(_('A draft/prepared shipment and documented manager cost review are required.'))
             cost = r.proposed_unit_cost if r.use_alternative_cost else r.product_id.with_company(r.company_id).standard_price
-            if cost < 0 or (cost == 0 and not r.use_alternative_cost):
+            if not math.isfinite(cost) or cost < 0 or (cost == 0 and not r.use_alternative_cost):
                 raise ValidationError(_('Missing or zero standard cost requires a documented verified alternative, including a genuinely verified zero.'))
             super(ChildModel, r).write({'frozen_unit_cost': cost, 'cost_source': 'verified_alternative' if r.use_alternative_cost else 'standard_estimate', 'cost_capture_date': fields.Datetime.now(), 'cost_approved': True})
         return True

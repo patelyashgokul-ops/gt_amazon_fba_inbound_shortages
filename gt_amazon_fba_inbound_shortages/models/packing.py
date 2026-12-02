@@ -1,3 +1,5 @@
+import math
+
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from .common import whole, trimmed
@@ -45,7 +47,7 @@ class Carton(models.Model):
                 raise ValidationError(_('Carton company must match its shipment.'))
             if not r.identifier:
                 raise ValidationError(_('Carton identifier cannot be blank.'))
-            if r.weight < 0 or any(d < 0 for d in [r.length, r.width, r.height]):
+            if any(not math.isfinite(d) or d < 0 for d in [r.weight, r.length, r.width, r.height]):
                 raise ValidationError(_('Provided weights and dimensions must be positive.'))
             if any([r.length, r.width, r.height]) and not all(d > 0 for d in [r.length, r.width, r.height]):
                 raise ValidationError(_('Provide all three positive dimensions, or leave all dimensions empty.'))

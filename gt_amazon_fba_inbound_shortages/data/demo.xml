@@ -4,19 +4,19 @@
     <field name="name">Golok FBA Synthetic Demo (USD)</field>
     <field name="currency_id" ref="base.USD"/>
   </record>
-  <record id="demo_user" model="res.users" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_user" model="res.users" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="name">Golok FBA Synthetic Demo Manager</field>
     <field name="login">golok_fba_synthetic_demo</field>
     <field name="company_id" ref="demo_company"/>
     <field name="company_ids" eval="[(6, 0, [ref('demo_company')])]"/>
     <field name="group_ids" eval="[(6, 0, [ref('group_manager')])]"/>
   </record>
-  <record id="demo_warehouse" model="stock.warehouse" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_warehouse" model="stock.warehouse" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="name">Golok Synthetic FBA Warehouse</field>
     <field name="code">GFBA</field>
     <field name="company_id" ref="demo_company"/>
   </record>
-  <record id="demo_account" model="gt.fba.account" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_account" model="gt.fba.account" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="name">Golok Demo FBA Seller</field>
     <field name="seller_identifier">SYNTHETIC-SELLER-001</field>
     <field name="marketplace_identifier">SYNTHETIC-US</field>
@@ -25,7 +25,7 @@
     <field name="currency_id" ref="base.USD"/>
     <field name="notes">Synthetic demonstration. No Amazon connection or validated stock movements.</field>
   </record>
-  <record id="demo_product_1" model="product.product" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_product_1" model="product.product" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="name">SKU-001 Mobile Cover</field>
     <field name="default_code">SKU-001</field>
     <field name="type">consu</field>
@@ -33,14 +33,14 @@
     <field name="company_id" ref="demo_company"/>
     <field name="standard_price">5</field>
   </record>
-  <record id="demo_mapping_1" model="gt.fba.sku.map" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_mapping_1" model="gt.fba.sku.map" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="company_id" ref="demo_company"/>
     <field name="account_id" ref="demo_account"/>
     <field name="product_id" ref="demo_product_1"/>
     <field name="merchant_sku">SKU-001</field>
     <field name="fnsku">SYNTHETIC-FNSKU-001</field>
   </record>
-  <record id="demo_product_2" model="product.product" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_product_2" model="product.product" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="name">SKU-002 USB Cable</field>
     <field name="default_code">SKU-002</field>
     <field name="type">consu</field>
@@ -48,14 +48,14 @@
     <field name="company_id" ref="demo_company"/>
     <field name="standard_price">8</field>
   </record>
-  <record id="demo_mapping_2" model="gt.fba.sku.map" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_mapping_2" model="gt.fba.sku.map" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="company_id" ref="demo_company"/>
     <field name="account_id" ref="demo_account"/>
     <field name="product_id" ref="demo_product_2"/>
     <field name="merchant_sku">SKU-002</field>
     <field name="fnsku">SYNTHETIC-FNSKU-002</field>
   </record>
-  <record id="demo_product_3" model="product.product" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_product_3" model="product.product" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="name">SKU-003 Adapter</field>
     <field name="default_code">SKU-003</field>
     <field name="type">consu</field>
@@ -63,14 +63,14 @@
     <field name="company_id" ref="demo_company"/>
     <field name="standard_price">12</field>
   </record>
-  <record id="demo_mapping_3" model="gt.fba.sku.map" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_mapping_3" model="gt.fba.sku.map" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="company_id" ref="demo_company"/>
     <field name="account_id" ref="demo_account"/>
     <field name="product_id" ref="demo_product_3"/>
     <field name="merchant_sku">SKU-003</field>
     <field name="fnsku">SYNTHETIC-FNSKU-003</field>
   </record>
-  <record id="demo_shipment" model="gt.fba.shipment" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_shipment" model="gt.fba.shipment" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="amazon_shipment_id">FBA-DEMO-001</field>
     <field name="account_id" ref="demo_account"/>
     <field name="company_id" ref="demo_company"/>
@@ -83,85 +83,85 @@
     <field name="evidence_reference">SYNTHETIC-DEMO-PACKING-LIST (illustrative reference only)</field>
     <field name="notes">Phase 1 synthetic demo: 500 declared units, USD 4000 estimated cost. No receipts or shortages are recorded.</field>
   </record>
-  <record id="demo_line_1" model="gt.fba.shipment.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_line_1" model="gt.fba.shipment.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="mapping_id" ref="demo_mapping_1"/>
     <field name="actual_qty">200</field>
   </record>
-  <record id="demo_line_2" model="gt.fba.shipment.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_line_2" model="gt.fba.shipment.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="mapping_id" ref="demo_mapping_2"/>
     <field name="actual_qty">150</field>
   </record>
-  <record id="demo_line_3" model="gt.fba.shipment.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_line_3" model="gt.fba.shipment.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="mapping_id" ref="demo_mapping_3"/>
     <field name="actual_qty">150</field>
   </record>
-  <record id="demo_carton_1" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_1" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="identifier">Carton 001</field>
     <field name="packed_by_id" ref="demo_user"/>
   </record>
-  <record id="demo_carton_1_line_1" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_1_line_1" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_1"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_1"/>
     <field name="quantity">100</field>
   </record>
-  <record id="demo_carton_1_line_2" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_1_line_2" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_1"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_2"/>
     <field name="quantity">50</field>
   </record>
-  <record id="demo_carton_2" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_2" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="identifier">Carton 002</field>
     <field name="packed_by_id" ref="demo_user"/>
   </record>
-  <record id="demo_carton_2_line_1" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_2_line_1" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_2"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_1"/>
     <field name="quantity">100</field>
   </record>
-  <record id="demo_carton_2_line_2" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_2_line_2" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_2"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_2"/>
     <field name="quantity">50</field>
   </record>
-  <record id="demo_carton_3" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_3" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="identifier">Carton 003</field>
     <field name="packed_by_id" ref="demo_user"/>
   </record>
-  <record id="demo_carton_3_line_2" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_3_line_2" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_3"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_2"/>
     <field name="quantity">50</field>
   </record>
-  <record id="demo_carton_3_line_3" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_3_line_3" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_3"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_3"/>
     <field name="quantity">50</field>
   </record>
-  <record id="demo_carton_4" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_4" model="gt.fba.carton" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="shipment_id" ref="demo_shipment"/>
     <field name="company_id" ref="demo_company"/>
     <field name="identifier">Carton 004</field>
     <field name="packed_by_id" ref="demo_user"/>
   </record>
-  <record id="demo_carton_4_line_3" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')]}">
+  <record id="demo_carton_4_line_3" model="gt.fba.carton.line" context="{'allowed_company_ids': [ref('demo_company')], 'no_reset_password': True}">
     <field name="carton_id" ref="demo_carton_4"/>
     <field name="company_id" ref="demo_company"/>
     <field name="shipment_line_id" ref="demo_line_3"/>
