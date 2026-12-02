@@ -195,3 +195,58 @@ class RecoveryReviewSeparation(models.Model):
             if r.recovery_type == 'cash' and r.state in ('posted', 'fully_reversed'):
                 r.ledger_unallocated_cash -= sum(r.company_currency_id.round(a.cash_amount * r.exchange_rate) * (-1 if a.original_id else 1)
                     for a in r.claim_id.cash_allocation_ids if a.payment_id == r)
+
+class RecoveryBaselineMetrics(models.Model):
+    _inherit = 'gt.fba.claim'
+    original_submitted_units = fields.Float(related='submitted_revision_id.approved_qty', store=True)
+    current_observed_shortage = fields.Float(related='shipment_id.current_reconciliation_id.shortage_units', store=True, string='Current known observed shortage')
+    submitted_cost_basis = fields.Monetary(compute='_baseline_metrics', store=True)
+    unclaimed_shortage_units = fields.Float(compute='_baseline_metrics', store=True)
+    reversed_recovery_units = fields.Float(compute='_baseline_metrics', store=True)
+    quantity_unverified_cash = fields.Monetary(compute='_baseline_metrics', store=True)
+    amazon_approved_quantities = fields.Json(readonly=True)
+    amazon_approval_known = fields.Boolean(readonly=True)
+
+    @api.depends('submitted_revision_id', 'amendment_ids', 'original_shortage', 'recovery_ids.state', 'recovery_ids.line_ids.quantity', 'recovery_ids.line_ids.cash_amount', 'cash_allocation_ids')
+    def _baseline_metrics(self):
+        for c in self:
+            c.submitted_cost_basis = sum(s['approved_qty'] * s['unit_cost'] for s in c._effective_baseline())
+            c.unclaimed_shortage_units = c.original_shortage - c.original_submitted_units
+            posted = c.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
+            c.reversed_recovery_units = sum(r.units for r in posted if r.recovery_type.endswith('reverse'))
+            c.quantity_unverified_cash = sum(r.company_currency_id.round((r.unallocated_cash + sum(l.cash_amount for l in r.line_ids if not l.quantity)) * r.exchange_rate)
+                * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash'))
+            c.quantity_unverified_cash -= sum(c.currency_id.round(a.cash_amount * a.payment_id.exchange_rate) * (-1 if a.original_id else 1)
+                for a in c.cash_allocation_ids if a.quantity)
+
+
+class AmazonApprovalWizard(models.TransientModel):
+    _inherit = 'gt.fba.resolution.wizard'
+    operation = fields.Selection(selection_add=[('amazon_approval', 'Record Amazon Reported Approved SKU Quantities')], ondelete={'amazon_approval': 'cascade'})
+
+    def action_execute(self):
+        self.ensure_one()
+        if self.operation != 'amazon_approval':
+            return super().action_execute()
+        manager(self.env)
+        self._allowed_company()
+        c = self.claim_id
+        c._lock()
+        if c.company_id != self.company_id or not self.evidence_ids or not self.reason.strip():
+            raise ValidationError(_('A documented manager decision and verified evidence are required.'))
+        if any(e.claim_id != c or e.status != 'verified' for e in self.evidence_ids):
+            raise ValidationError(_('Approval evidence must belong to this exact claim.'))
+        try:
+            quantities = json.loads(self.quantity_map or '')
+            baseline = {s['identity']: s['approved_qty'] for s in c._effective_baseline()}
+            if not isinstance(quantities, dict) or not quantities or set(quantities) - set(baseline):
+                raise ValueError()
+            for identity, qty in quantities.items():
+                whole(qty, positive=False)
+                if qty > baseline[identity]:
+                    raise ValueError()
+        except (TypeError, ValueError):
+            raise ValidationError(_('Approval quantities must match exact submitted SKU identities and allocation scope.'))
+        c._put({'amazon_approved_quantities': quantities, 'amazon_approval_known': True})
+        c._recovery_audit('amazon_approval_units', self.reason)
+        return {'type': 'ir.actions.act_window_close'}
