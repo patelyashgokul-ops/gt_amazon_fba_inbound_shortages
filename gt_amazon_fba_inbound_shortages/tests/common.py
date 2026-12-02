@@ -54,8 +54,9 @@ class FbaCase(TransactionCase):
         if shipment.source_mode=='external':shipment.action_review_external()
         shipment.action_review_planning()
         for line in shipment.line_ids:
-            line.write({'cost_review_note':'Manager accepts standard product cost as estimated exposure basis.'})
-            line.action_approve_cost()
+            if not line.cost_approved:
+                line.write({'cost_review_note':'Manager accepts standard product cost as estimated exposure basis.'})
+                line.action_approve_cost()
 
     def ready(self, qty=10):
         shipment=self.shipment();line=self.line(shipment,qty);carton,content=self.pack(line)
