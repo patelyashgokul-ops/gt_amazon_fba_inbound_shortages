@@ -105,23 +105,14 @@ class Reconciliation(models.Model):
     shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
     overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
     unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
-    shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
-    overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
-    unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
-    shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
-    overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
-    unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
-    shortage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('shortage_qty', '>', 0)])
-    overage_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('overage_qty', '>', 0)])
-    unreported_line_ids = fields.One2many('gt.fba.reconciliation.line', 'reconciliation_id', domain=[('unreported', '=', True)])
     review_ids = fields.One2many('gt.fba.investigation.review', 'reconciliation_id')
     review_id = fields.Many2one('gt.fba.investigation.review', string='Latest manager decision', ondelete='restrict')
     review_age = fields.Integer(compute='_age')
 
     dispatched_units = fields.Integer(readonly=True)
-    received_units = fields.Integer(readonly=True)
+    received_units = fields.Integer(readonly=True, string='Explicitly reported received units')
     matched_units = fields.Integer(readonly=True)
-    shortage_units = fields.Integer(readonly=True)
+    shortage_units = fields.Integer(readonly=True, string='Known shortage units')
     overage_units = fields.Integer(readonly=True)
     unexpected_units = fields.Integer(readonly=True)
     unreported_units = fields.Integer(readonly=True)
@@ -315,7 +306,7 @@ class ReconciliationLine(models.Model):
     received_qty = fields.Integer(readonly=True, string='Known received units')
     matched_qty = fields.Integer(readonly=True)
     variance = fields.Integer(readonly=True)
-    shortage_qty = fields.Integer(readonly=True)
+    shortage_qty = fields.Integer(readonly=True, string='Known shortage units')
     overage_qty = fields.Integer(readonly=True)
 
     _identity_unique = models.Constraint('UNIQUE(reconciliation_id, canonical_identity)', 'Duplicate reconciliation identity.')
@@ -358,8 +349,13 @@ class ReconciliationShipment(models.Model):
     reconciliation_unreported = fields.Integer(related='current_reconciliation_id.unreported_units')
     reconciliation_exposure = fields.Monetary(related='current_reconciliation_id.known_exposure')
     reconciliation_coverage = fields.Float(related='current_reconciliation_id.dispatch_unit_coverage_pct')
-    reconciliation_classification = fields.Selection(related='current_reconciliation_id.classification')
+    reconciliation_classification = fields.Selection(CLASSIFICATIONS, compute='_summary_classification')
     reconciliation_date = fields.Datetime(related='current_reconciliation_id.calculated_at')
+
+    @api.depends('current_reconciliation_id.classification')
+    def _summary_classification(self):
+        for s in self:
+            s.reconciliation_classification = s.current_reconciliation_id.classification or 'pending'
 
     @api.depends('reconciliation_ids')
     def _reconciliation_count(self):
@@ -427,8 +423,10 @@ class ReconciliationShipment(models.Model):
             raise ValidationError(_('Frozen dispatch line identities are inconsistent.'))
         for l in self.line_ids:
             f = frozen[l.id]
+            if f.get('unit_cost') is not None and f['unit_cost'] != l.frozen_unit_cost:
+                raise ValidationError(_('Frozen cost changed; explicit historical investigation is required.'))
             if any(f[k] != value for k, value in [('actual_qty', l.actual_qty), ('merchant_sku', l.merchant_sku),
-                       ('fnsku', l.fnsku), ('product_id', l.product_id.id), ('unit_cost', l.frozen_unit_cost)]):
+                       ('fnsku', l.fnsku), ('product_id', l.product_id.id)]):
                 raise ValidationError(_('Frozen dispatch facts changed; manager investigation is required.'))
         return frozen
 
@@ -494,7 +492,7 @@ class ReconciliationShipment(models.Model):
             totals = engine.totals(values, self.currency_id.round)
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
-        totals['frozen_dispatch_cost'] = self.snapshot['total_cost']
+        totals['frozen_dispatch_cost'] = self.snapshot.get('total_cost', totals['frozen_dispatch_cost'])
         coverage = 'complete' if batch.coverage_status == 'complete' and not totals['unreported_identity_count'] else 'incomplete'
         previous = self.current_reconciliation_id
         version = max(self.reconciliation_ids.mapped('version'), default=0) + 1

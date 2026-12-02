@@ -338,3 +338,35 @@ class TestReconciliation(FbaCase):
         b=self.batch(shipment=s,rows=[(s.amazon_shipment_id,'PART-0','PARTFN-0',9)],asof='2026-11-02 12:00:00',coverage='full')
         b.action_apply();self.assertEqual(s.current_reconciliation_id.coverage_status,'incomplete')
         self.assertNotEqual(s.current_reconciliation_id.classification,'matched')
+    def test_legacy_missing_cost_is_unknown(self):
+        # Explicit synthetic DB inconsistency to exercise historical compatibility.
+        import json
+        snapshot=dict(self.s.snapshot)
+        snapshot['lines']=[dict(l,unit_cost=None) for l in snapshot['lines']]
+        self.env.cr.execute('UPDATE gt_fba_shipment SET snapshot=%s, fingerprint=%s WHERE id=%s',
+                            [json.dumps(snapshot),self.s._digest(snapshot),self.s.id])
+        self.s.invalidate_recordset()
+        r=self.closed()
+        self.assertFalse(r.line_ids.cost_available);self.assertFalse(r.line_ids.exposure_available)
+        self.assertFalse(r.cost_complete);self.assertEqual(r.exposure_completeness,'unavailable')
+        with self.assertRaises(UserError):self.review(r)
+
+    def test_status_and_review_history_company_rules(self):
+        r=self.closed();self.review(r)
+        for record in (r.review_ids,self.s.status_observation_id):
+            with self.assertRaises(AccessError):self.foreign(record).read(['company_id'])
+
+    def test_status_wizard_is_manager_only(self):
+        r=self.apply()
+        with self.assertRaises(AccessError):self.s.with_user(self.operator).action_verify_amazon_status()
+        w=self.menv['gt.fba.status.wizard'].create({'shipment_id':self.s.id,'company_id':self.company.id,
+            'status':'closed','provenance':'Synthetic verified manager provenance'})
+        w.action_verify();self.assertNotEqual(r,self.s.current_reconciliation_id)
+        self.assertEqual(self.s.current_reconciliation_id.classification,'shortage')
+
+    def test_explicit_distinct_fnsku_cannot_merge(self):
+        self.make_mapping(self.product,'DISTINCT','DISTINCT-FN')
+        b=self.batch(rows=[self.row(sku='DISTINCT',fnsku='DISTINCT-FN')])
+        with self.assertRaises(ValidationError):
+            self.menv['gt.fba.import.resolution'].create({'line_id':b.line_ids.id,'company_id':self.company.id,
+                'product_id':self.product.id,'shipment_line_id':self.dispatch.id,'reason':'Attempt to merge separate identity'})
