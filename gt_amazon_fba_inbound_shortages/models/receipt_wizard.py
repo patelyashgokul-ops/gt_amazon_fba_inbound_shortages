@@ -2,7 +2,7 @@ import base64
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tools.binary import BinaryBytes
+from odoo.tools.binary import BinaryBytes, BinaryValue
 
 from .receipt import operator, configuration
 from . import receipt_parser as parser
@@ -40,13 +40,31 @@ class ImportWizard(models.TransientModel):
         operator(self.env)
         if any('batch_id' in vals for vals in vals_list) or self.env.context.get('default_batch_id'):
             raise AccessError(_('Wizard batch references are assigned by the server.'))
+        for vals in vals_list:
+            self._validate_upload(vals.get('upload'))
         return super().create(vals_list)
+
+    @api.model
+    def _validate_upload(self, value):
+        if isinstance(value, dict):
+            value = value.get('content')
+        if not value:
+            return
+        try:
+            if isinstance(value, BinaryValue):
+                if value.size > parser.MAX_BYTES:
+                    raise ValueError('Upload exceeds 10 MB.')
+            else:
+                parser.upload_bytes(value)
+        except (ValueError, TypeError) as exc:
+            raise ValidationError(str(exc)) from exc
 
     def write(self, vals):
         operator(self.env)
         self.check_access('write')
         if 'batch_id' in vals or any(r.batch_id for r in self):
             raise AccessError(_('Upload configuration is fixed after preview. Start another import for a corrected file.'))
+        self._validate_upload(vals.get('upload'))
         return super().write(vals)
 
     def _prepare(self):
