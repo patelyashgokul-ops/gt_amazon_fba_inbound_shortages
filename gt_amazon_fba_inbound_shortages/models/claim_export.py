@@ -190,13 +190,7 @@ class ClaimReport(models.AbstractModel):
 class ClaimReportLayout(models.Model):
     _inherit = 'ir.actions.report'
 
-    def _prepare_html(self, html, report_model=False):
-        if report_model == 'gt.fba.claim.revision':
-            return super(ClaimReportLayout, self.with_context(fba_claim_layout=True))._prepare_html(html, report_model)
-        return super()._prepare_html(html, report_model)
-
     def _get_layout(self):
-        # Presentation only; all authorization remains in the report values service.
-        if self.env.context.get('fba_claim_layout'):
+        if len(self) == 1 and self.report_name == 'gt_amazon_fba_inbound_shortages.claim_summary':
             return self.env.ref('gt_amazon_fba_inbound_shortages.claim_minimal_layout')
         return super()._get_layout()

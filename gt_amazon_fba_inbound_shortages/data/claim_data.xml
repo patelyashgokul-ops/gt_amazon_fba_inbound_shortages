@@ -1,5 +1,5 @@
 <odoo noupdate="1">
 <record id="sequence_claim" model="ir.sequence"><field name="name">FBA Claim</field><field name="code">gt.fba.claim</field><field name="prefix">FBA-CLM-</field><field name="padding">5</field><field name="company_id" eval="False"/></record>
 <record id="sequence_evidence" model="ir.sequence"><field name="name">FBA Evidence</field><field name="code">gt.fba.evidence</field><field name="prefix">FBA-EVD-</field><field name="padding">5</field><field name="company_id" eval="False"/></record>
-<record id="cron_claim_deadlines" model="ir.cron"><field name="name">FBA verified deadlines and follow-up</field><field name="model_id" ref="model_gt_fba_claim"/><field name="state">code</field><field name="code">model._cron_claim_reminders()</field><field name="interval_number">1</field><field name="interval_type">days</field><field name="active" eval="False"/></record>
+<record id="cron_claim_deadlines" model="ir.cron"><field name="name">FBA verified deadlines and follow-up</field><field name="model_id" ref="model_gt_fba_claim"/><field name="state">code</field><field name="code">model._cron_claim_reminders()</field><field name="interval_number">1</field><field name="interval_type">days</field><field name="active" eval="True"/></record>
 </odoo>

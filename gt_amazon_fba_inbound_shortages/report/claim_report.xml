@@ -78,10 +78,10 @@
     <html><head><meta charset="utf-8"/>
     <script t-if="subst">
       function subst() {
-        var params = new URLSearchParams(window.location.search);
+        var params = {}; window.location.search.substring(1).split('&amp;').forEach(function(pair) { var p=pair.split('='); params[p[0]]=decodeURIComponent(p[1]||''); });
         ['page','topage'].forEach(function(key) {
           var nodes=document.getElementsByClassName(key);
-          for(var i=0;i&lt;nodes.length;i++){ nodes[i].textContent=params.get(key)||''; }
+          for(var i=0;i&lt;nodes.length;i++){ nodes[i].textContent=params[key]||''; }
         });
       }
     </script></head><body style="margin:0;font-family:Arial,sans-serif" t-att-onload="'subst()' if subst else None"><t t-out="body"/></body></html>
