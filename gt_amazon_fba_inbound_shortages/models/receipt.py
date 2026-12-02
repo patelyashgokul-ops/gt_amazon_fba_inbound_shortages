@@ -20,7 +20,10 @@ def clean_defaults(record):
 
 
 def configuration(record):
-    return {'report_type': record.report_type, 'semantics': record.semantics,
+    return {'name': record.name, 'company_id': record.company_id.id,
+            'account_id': record.account_id.id, 'marketplace_identifier': record.marketplace_identifier or '',
+            'active': record.active, 'notes': record.notes or '',
+            'report_type': record.report_type, 'semantics': record.semantics,
             'delimiter': record.delimiter, 'encoding': record.encoding,
             'header_row': record.header_row, 'mapping': record.column_mapping,
             'date_format': record.date_format or '', 'timezone': record.source_timezone or '',

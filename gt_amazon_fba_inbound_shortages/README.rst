@@ -4,8 +4,10 @@ Amazon FBA Inbound Shortages
 Golok Technology | Odoo 20 Community | OPL-1 | USD 149
 Support and demo scheduling: patelyash.gokul@gmail.com
 
-Phase 1 records what was actually dispatched to Amazon. Receipt imports,
-shortage calculations, claims and recovery are reserved for later phases.
+Phase 1 records what was actually dispatched to Amazon. Phase 2 imports private,
+versioned cumulative receipt observations; see PHASE2.rst for setup, supported
+formats, security, coverage and the Phase 3 read service. Shortage calculations,
+claims and recovery remain reserved for later phases.
 
 Setup
 -----

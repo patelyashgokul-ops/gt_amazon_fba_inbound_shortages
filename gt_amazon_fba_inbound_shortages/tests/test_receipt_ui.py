@@ -2,12 +2,31 @@ import json
 
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase
+from odoo.tests.common import new_test_user
+from odoo.tools.binary import BinaryBytes
 
-from .common import FbaCase
+from .common import FbaCase, PREFIX
 
 
 @tagged('post_install', '-at_install', 'fba_phase2_ui')
 class TestReceiptUI(FbaCase, HttpCase):
+    def test_private_report_download_scope(self):
+        shipment,*_=self.ready();shipment.action_freeze_dispatch()
+        profile=self.menv['gt.fba.import.profile'].create({'name':'Private download test profile','company_id':self.company.id})
+        wizard=self.menv['gt.fba.import.wizard'].create({'company_id':self.company.id,'account_id':self.account.id,
+            'shipment_id':shipment.id,'profile_id':profile.id,'filename':'synthetic_private.csv',
+            'upload':BinaryBytes(('Shipment ID,Merchant SKU,Received Quantity\n%s,000SKU-A,8\n'%shipment.amazon_shipment_id).encode()),
+            'manual_asof':'2026-11-01 12:00:00','manual_provenance':'Synthetic download fixture'})
+        wizard.action_apply()
+        attachment=wizard.batch_id.attachment_id
+        self.authenticate(self.auditor.login,self.auditor.login)
+        response=self.url_open('/web/content/%s?download=true'%attachment.id)
+        self.assertEqual(response.status_code,200);self.assertIn(b'000SKU-A',response.content)
+        foreign=new_test_user(self.env,login='fba_foreign_download',groups=PREFIX+'group_auditor',company_id=self.other.id)
+        self.authenticate(foreign.login,foreign.login)
+        response=self.url_open('/web/content/%s?download=true'%attachment.id)
+        self.assertIn(response.status_code,(403,404))
+
     def test_operator_upload_preview_validate_apply(self):
         shipment,*_=self.ready();shipment.action_freeze_dispatch()
         profile=self.menv['gt.fba.import.profile'].create({'name':'Synthetic browser profile','company_id':self.company.id})
