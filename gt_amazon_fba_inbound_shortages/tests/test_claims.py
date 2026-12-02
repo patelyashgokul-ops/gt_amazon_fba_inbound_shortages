@@ -70,6 +70,8 @@ class TestClaims(FbaCase):
 
     def complete(self, c, count=5):
         for req in c.checklist_ids[:count]:
+            if req.status == 'verified':
+                continue
             e = self.evidence(c, req.category)
             e.action_verify_evidence()
             req.write({'evidence_ids': [Command.set(e.ids)]})
