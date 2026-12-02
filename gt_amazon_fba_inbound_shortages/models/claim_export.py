@@ -43,7 +43,8 @@ class ClaimPackage(models.Model):
         manager(self.env)
         self.ensure_one()
         self._lock()
-        if self.stale or self.material_changes or not self.revision_id or self.revision_id.status not in ('approved', 'submitted'):
+        supplemental = self.revision_id.snapshot.get('package_kind') == 'supplement' if self.revision_id else False
+        if (self.stale and not supplemental) or self.material_changes or not self.revision_id or self.revision_id.status not in ('approved', 'submitted'):
             raise UserError(_('Only a current approved revision can generate a current submission package. Historical exports remain separately available.'))
         if not self.submitted_revision_id:
             self._review_ready()
@@ -77,14 +78,14 @@ class ClaimPackage(models.Model):
         return self.env['gt.fba.claim.export'].search([('claim_id', '=', self.id), ('revision_id', '=', revision.id),
             ('export_type', '=', kind), ('status', '=', 'success')], limit=1)
 
-    def action_generate_claim_pdf(self):
+    def _generate_claim_pdf(self):
         revision = self._package_revision()
         export = self._existing_export(revision, 'pdf')
         if not export:
             export = self._stored_export(revision, 'pdf', self._pdf(revision), safe_name('%s_R%02d.pdf' % (self.name, revision.number)))
         return export.action_download()
 
-    def action_export_claim_package(self):
+    def _export_claim_package(self):
         revision = self._package_revision()
         existing = self._existing_export(revision, 'zip')
         if existing:
@@ -140,6 +141,34 @@ class ClaimPackage(models.Model):
             raise UserError(_('Generated archive exceeds the 100 MB package limit.'))
         export = self._stored_export(revision, 'zip', raw, safe_name('%s_%s_R%02d.zip' % (self.name, self.amazon_shipment_id, revision.number)))
         return export.action_download()
+
+    def _run_claim_export(self, kind):
+        manager(self.env)
+        self.ensure_one()
+        self._lock()
+        try:
+            with self.env.cr.savepoint():
+                return self._generate_claim_pdf() if kind == 'pdf' else self._export_claim_package()
+        except AccessError:
+            raise
+        except UserError as exc:
+            revision = self.revision_id or self.revision_ids[:1]
+            if not revision:
+                raise
+            description = str(exc)
+            self.env['gt.fba.claim.export']._insert({'name': '%s/FAILED/%s' % (self.name, kind),
+                'company_id': self.company_id.id, 'claim_id': self.id, 'revision_id': revision.id,
+                'export_type': kind, 'generated_by': self.env.uid, 'generated_at': fields.Datetime.now(),
+                'filename': '%s_FAILED.%s' % (self.name, kind), 'status': 'failed', 'failure_description': description})
+            self._event('integrity' if 'integrity' in description.lower() else 'export', 'Export blocked: '+description)
+            return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+                'title': _('Claim export blocked'), 'message': description, 'type': 'danger', 'sticky': True}}
+
+    def action_generate_claim_pdf(self):
+        return self._run_claim_export('pdf')
+
+    def action_export_claim_package(self):
+        return self._run_claim_export('zip')
 
 
 class ClaimReport(models.AbstractModel):

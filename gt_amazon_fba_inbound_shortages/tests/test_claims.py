@@ -221,7 +221,7 @@ class TestClaims(FbaCase):
         c=self.approved(); r=c.revision_id; before=r.snapshot
         self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
         self.assertTrue(c.stale); self.assertEqual(r.status,'withdrawn')
-        self.fail(UserError,c.action_export_claim_package)
+        self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
         self.fail(UserError,c.action_submit_for_review)
         self.review(self.s.current_reconciliation_id)
         c.action_refresh_claim_from_reconciliation()
@@ -266,11 +266,13 @@ class TestClaims(FbaCase):
         c=self.approved()
         e=c.revision_id.evidence_ids[0]
         self.env.cr.execute('UPDATE gt_fba_evidence SET checksum=%s WHERE id=%s',['0'*64,e.id]); e.invalidate_recordset()
-        self.fail(UserError,c.action_export_claim_package); self.assertFalse(c.export_ids)
+        self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
+        self.assertFalse(c.export_ids.filtered(lambda e:e.status=='success'))
+        self.assertTrue(c.event_ids.filtered(lambda e:e.event_type=='integrity'))
         self.env.cr.execute('UPDATE gt_fba_evidence SET checksum=%s WHERE id=%s',[digest(e.attachment_id.raw),e.id]); e.invalidate_recordset()
         with patch.object(type(c),'_pdf',side_effect=UserError('Synthetic renderer failure')):
-            self.fail(UserError,c.action_export_claim_package)
-        self.assertFalse(c.export_ids)
+            self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
+        self.assertFalse(c.export_ids.filtered(lambda e:e.status=='success'))
 
     def test_T78_T79_T83_export_names_and_csv(self):
         self.assertTrue(csv_bytes([['=1+1',' +CMD','@SUM(A1)','normal']]).decode('utf-8-sig').startswith("'=1+1,' +CMD,'@SUM"))
