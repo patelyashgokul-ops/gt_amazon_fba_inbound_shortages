@@ -1,0 +1,76 @@
+<odoo>
+  <record id="claim_paperformat" model="report.paperformat">
+    <field name="name">Golok FBA Claim A4</field><field name="format">A4</field>
+    <field name="margin_top">18</field><field name="margin_bottom">20</field>
+    <field name="margin_left">12</field><field name="margin_right">12</field>
+    <field name="header_spacing">8</field><field name="dpi">90</field>
+  </record>
+  <record id="report_claim_summary" model="ir.actions.report">
+    <field name="name">Amazon FBA Inbound Shortage — Claim Summary</field>
+    <field name="model">gt.fba.claim.revision</field><field name="report_type">qweb-pdf</field>
+    <field name="report_name">gt_amazon_fba_inbound_shortages.claim_summary</field>
+    <field name="report_file">gt_amazon_fba_inbound_shortages.claim_summary</field>
+    <field name="paperformat_id" ref="claim_paperformat"/>
+  </record>
+  <template id="claim_summary">
+    <t t-call="web.html_container">
+      <t t-foreach="docs" t-as="o">
+        <t t-set="s" t-value="o.snapshot"/>
+        <t t-set="company" t-value="o.company_id"/>
+        <t t-call="web.basic_layout">
+          <style>
+            .fba-report {color:#172b3a;font-family:Arial,sans-serif;font-size:11px;}
+            .fba-report h1 {font-size:22px;color:#183b56;margin-bottom:14px;}
+            .fba-report h2 {font-size:14px;color:#183b56;margin-top:20px;border-bottom:1px solid #cdd8df;padding-bottom:5px;}
+            .fba-report table {width:100%;border-collapse:collapse;table-layout:fixed;}
+            .fba-report th {background:#edf2f5;font-size:10px;}
+            .fba-report td,.fba-report th {padding:6px;border-bottom:1px solid #dce3e8;vertical-align:top;overflow-wrap:anywhere;word-wrap:break-word;}
+            .fba-report thead {display:table-header-group;}
+            .fba-report tr {page-break-inside:avoid;}
+            .fba-report .number {text-align:right;}
+            .fba-report .note {white-space:pre-wrap;overflow-wrap:anywhere;}
+          </style>
+          <div class="page fba-report">
+            <div style="text-align:right;color:#617786;font-size:10px">Golok Technology · Application-generated internal summary</div>
+            <img t-if="company.logo" t-att-src="image_data_uri(company.logo)" style="max-height:45px;max-width:150px"/>
+            <h1>Amazon FBA Inbound Shortage — Claim Summary</h1>
+            <div t-if="o.status in ('withdrawn','superseded')" style="border:2px solid #a64b22;padding:8px;font-size:17px">HISTORICAL — WITHDRAWN OR SUPERSEDED INTERNAL APPROVAL</div>
+            <table><tbody>
+              <tr><td><strong>Seller company</strong><br/><span t-esc="s['company']"/></td><td><strong>Claim / revision</strong><br/><span t-esc="s['claim']"/> / R<span t-esc="o.number"/></td><td><strong>Generated</strong><br/><span t-esc="generated_at"/></td></tr>
+              <tr><td><strong>Amazon shipment ID</strong><br/><span t-esc="s['amazon_shipment_id']"/></td><td><strong>Seller account</strong><br/><span t-esc="s['seller']"/></td><td><strong>Marketplace / currency</strong><br/><span t-esc="s['marketplace']"/> / <span t-esc="s['currency']"/></td></tr>
+            </tbody></table>
+            <h2>Shipment information</h2>
+            <table><tbody>
+              <tr><td>Dispatch: <span t-esc="s['dispatch_date']"/></td><td>Delivery: <span t-esc="s['delivery_date'] or 'Not independently recorded'"/></td><td>Fulfillment center: <span t-esc="s['fulfillment_center']"/></td></tr>
+              <tr><td>Carrier: <span t-esc="s['carrier']"/></td><td colspan="2">Tracking: <span t-esc="s['tracking']"/></td></tr>
+              <tr><td>Dispatched cartons: <span t-esc="s['cartons']"/></td><td>Dispatched units: <span t-esc="s['dispatched']"/></td><td>Received units: <span t-esc="s['received']"/></td></tr>
+              <tr><td colspan="2">Receipt as-of: <span t-esc="s['receipt_asof']"/></td><td>Verified receiving status: <span t-esc="s['receiving_status']"/></td></tr>
+            </tbody></table>
+            <h2>Approved SKU shortage quantities and frozen cost basis</h2>
+            <table><thead><tr><th style="width:13%">Merchant SKU</th><th style="width:13%">FNSKU</th><th style="width:20%">Product</th><th>Sent</th><th>Received</th><th>Observed shortage</th><th>Approved units</th><th>Frozen unit cost</th><th>Estimated cost basis</th></tr></thead><tbody>
+              <tr t-foreach="s['lines']" t-as="line"><td t-esc="line['merchant_sku']"/><td t-esc="line['fnsku']"/><td t-esc="line['product_description']"/>
+                <td class="number" t-esc="int(line['dispatched_qty'])"/><td class="number" t-esc="int(line['received_qty'])"/><td class="number" t-esc="int(line['original_shortage'])"/><td class="number" t-esc="int(line['approved_qty'])"/>
+                <td class="number"><span t-esc="line['unit_cost']" t-options="{'widget':'monetary','display_currency':o.currency_id}"/></td><td class="number"><span t-esc="line['cost_basis']" t-options="{'widget':'monetary','display_currency':o.currency_id}"/></td>
+              </tr>
+            </tbody></table>
+            <p style="text-align:right"><strong>Approved units: <span t-esc="int(o.approved_qty)"/> · Estimated claim cost basis: <span t-field="o.cost_basis"/></strong></p>
+            <h2>Verified evidence authorized for external submission</h2>
+            <table><thead><tr><th>Evidence reference</th><th>Category</th><th style="width:28%">Document title</th><th>Document date</th><th>Issuer</th><th>Review status</th></tr></thead><tbody>
+              <tr t-foreach="s['evidence']" t-as="e"><td t-esc="e['reference']"/><td t-esc="e['category']"/><td t-esc="e['title']"/><td t-esc="e['document_date']"/><td t-esc="e['issuer']"/><td t-esc="e['status']"/></tr>
+            </tbody></table>
+            <h2>Investigation and internal approval</h2>
+            <p class="note" t-esc="s['investigation']"/>
+            <p>Policy: <span t-esc="s['policy']['name']"/> · Revision <span t-esc="s['policy']['revision']"/></p>
+            <p class="note" t-esc="s['policy']['source_reference']"/>
+            <p>Verified submission window: <span t-esc="s['deadline']['earliest']"/> through <span t-esc="s['deadline']['deadline']"/> (<span t-esc="s['deadline']['timezone']"/> dates).</p>
+            <p>Reviewed by: <span t-esc="s['reviewed_by']"/> · Internally approved by: <span t-esc="s['approved_by']"/> · <span t-esc="s['approval_date']"/></p>
+            <p class="note" t-esc="s['approval_notes']"/>
+            <p style="font-size:9px">Revision fingerprint: <span t-esc="o.fingerprint"/></p>
+            <p style="border-top:1px solid #b8c5cf;padding-top:8px" t-esc="disclaimer"/>
+          </div>
+          <div class="footer" style="font-size:9px;color:#617786"><span t-esc="s['claim']"/> · R<span t-esc="o.number"/> · Internal summary · Page <span class="page"/> / <span class="topage"/></div>
+        </t>
+      </t>
+    </t>
+  </template>
+</odoo>
