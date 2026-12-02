@@ -106,28 +106,29 @@
         </header>
         <sheet>
           <group>
-            <field name="shipment_id"/>
-            <field name="company_id"/>
-            <field name="mapping_id"/>
-            <field name="product_id"/>
-            <field name="merchant_sku"/>
-            <field name="fnsku"/>
-            <field name="asin"/>
-            <field name="planned_provided"/>
-            <field name="planned_qty"/>
-            <field name="actual_qty"/>
-            <field name="packed_qty"/>
-            <field name="uom_id"/>
-            <field name="frozen_unit_cost"/>
-            <field name="cost_source"/>
-            <field name="cost_approved"/>
-            <field name="total_cost"/>
-            <field name="cost_capture_date"/>
-            <field name="missing_cost"/>
-            <field name="cost_review_note"/>
-            <field name="use_alternative_cost"/>
-            <field name="proposed_unit_cost"/>
-            <field name="move_line_ids"/>
+            <field name="shipment_state" invisible="True"/>
+            <field name="shipment_id" readonly="shipment_state != 'draft'"/>
+            <field name="company_id" readonly="shipment_state != 'draft'"/>
+            <field name="mapping_id" readonly="shipment_state != 'draft'"/>
+            <field name="product_id" readonly="shipment_state != 'draft'"/>
+            <field name="merchant_sku" readonly="shipment_state != 'draft'"/>
+            <field name="fnsku" readonly="shipment_state != 'draft'"/>
+            <field name="asin" readonly="shipment_state != 'draft'"/>
+            <field name="planned_provided" readonly="shipment_state != 'draft'"/>
+            <field name="planned_qty" readonly="shipment_state != 'draft'"/>
+            <field name="actual_qty" readonly="shipment_state != 'draft'"/>
+            <field name="packed_qty" readonly="shipment_state != 'draft'"/>
+            <field name="uom_id" readonly="shipment_state != 'draft'"/>
+            <field name="frozen_unit_cost" readonly="shipment_state != 'draft'"/>
+            <field name="cost_source" readonly="shipment_state != 'draft'"/>
+            <field name="cost_approved" readonly="shipment_state != 'draft'"/>
+            <field name="total_cost" readonly="shipment_state != 'draft'"/>
+            <field name="cost_capture_date" readonly="shipment_state != 'draft'"/>
+            <field name="missing_cost" readonly="shipment_state != 'draft'"/>
+            <field name="cost_review_note" readonly="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+            <field name="use_alternative_cost" readonly="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+            <field name="proposed_unit_cost" readonly="shipment_state not in ['draft','prepared'] or cost_approved" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+            <field name="move_line_ids" readonly="shipment_state != 'draft'"/>
           </group>
         </sheet>
       </form>
@@ -137,7 +138,7 @@
     <field name="name">gt.fba.shipment.list</field>
     <field name="model">gt.fba.shipment</field>
     <field name="arch" type="xml">
-      <list decoration_success="state == 'frozen'" decoration_muted="state == 'cancelled'">
+      <list decoration-success="state == 'frozen'" decoration-muted="state == 'cancelled'">
         <field name="name"/>
         <field name="amazon_shipment_id"/>
         <field name="account_id"/>
@@ -223,7 +224,7 @@
             <page string="Shipment Lines">
               <p>Stock quantities come from completed transfers. External quantities are declared by the shipper. Standard product cost is an estimate, not an Amazon reimbursement entitlement.</p>
               <field name="line_ids" readonly="state != 'draft'" context="{'default_company_id': company_id}">
-                <list editable="bottom">
+                <list editable="bottom" open_form_view="True">
                   <field name="company_id" column_invisible="True"/>
                   <field name="mapping_id"/>
                   <field name="product_id"/>

@@ -387,6 +387,7 @@ class ShipmentLine(models.Model):
     total_cost = fields.Monetary(compute='_compute_totals')
     missing_cost = fields.Boolean(compute='_compute_totals')
     move_line_ids = fields.Many2many('stock.move.line', readonly=True)
+    shipment_state = fields.Selection(related='shipment_id.state')
     carton_line_ids = fields.One2many('gt.fba.carton.line', 'shipment_line_id')
     _identity = models.Constraint('UNIQUE(shipment_id, mapping_id)', 'Aggregate quantities by exact SKU mapping within the shipment.')
     _positive = models.Constraint('CHECK(actual_qty > 0 AND actual_qty = trunc(actual_qty))', 'Dispatch quantity must be positive whole units.')
@@ -433,8 +434,14 @@ class ShipmentLine(models.Model):
             raise UserError(_('Recreate the draft line to change its SKU identity.'))
         if {'cost_review_note', 'proposed_unit_cost', 'use_alternative_cost'} & vals.keys():
             manager(self.env)
+            self.check_access('write')
+            self._parents()._lock()
             if any(r.cost_approved for r in self):
                 raise UserError(_('An approved cost basis cannot be edited. Recreate the draft line for a new review.'))
+            if set(vals) <= {'cost_review_note', 'proposed_unit_cost', 'use_alternative_cost'}:
+                if any(r.shipment_id.state not in ('draft', 'prepared') for r in self):
+                    raise UserError(_('Cost reviews are limited to draft and prepared shipments.'))
+                return super(ChildModel, self).write(vals)
         return super().write(vals)
 
     @api.constrains('shipment_id', 'company_id', 'mapping_id', 'product_id', 'actual_qty', 'planned_qty', 'planned_provided')

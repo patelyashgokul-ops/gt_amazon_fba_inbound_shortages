@@ -10,7 +10,7 @@
     'support': 'patelyash.gokul@gmail.com',
     'live_test_url': 'mailto:patelyash.gokul@gmail.com?subject=Amazon%20FBA%20Inbound%20Shortages%20-%20Schedule%20Demo&body=Please%20Schedule%20Demo%20for%20gt_amazon_fba_inbound_shortages.',
     'depends': ['stock', 'mail'],
-    'data': ['security/groups.xml', 'security/ir.model.access.csv',
+    'data': ['security/groups.xml', 'security/ir.access.csv',
              'security/rules.xml', 'data/sequence.xml', 'views/fba_views.xml'],
     'demo': ['data/demo.xml'],
     'application': True,
