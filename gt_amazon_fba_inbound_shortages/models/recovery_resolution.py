@@ -299,6 +299,11 @@ class RecoveryExtended(models.Model):
                     r.claim_id._recovery_audit('claim_reopened', 'Posted reversal affects a previously closed resolution.', r)
                 if r.recovery_type == 'cash_reverse' and not r.units:
                     r.claim_id._activity('money-reversal-%s' % r.id, 'Cash clawback has no verified unit reversal. Review quantity settlement.')
+                    c = r.claim_id
+                    self.env['gt.fba.recovery.review']._insert({'company_id': c.company_id.id, 'claim_id': c.id,
+                        'identity': 'PAYMENT:%s' % r.id, 'kind': 'money', 'receipt_id': c.shipment_id.effective_receipt_id.id,
+                        'reconciliation_id': c.shipment_id.current_reconciliation_id.id, 'submitted_units': c.effective_submitted_units,
+                        'previously_recovered': c.total_recovered_units, 'recovery_id': r.id})
             self.env['gt.fba.recovery.event']._insert({'company_id': r.company_id.id, 'claim_id': r.claim_id.id,
                 'recovery_id': r.id, 'kind': 'effective_values', 'reason': r.source, 'previous_values': before[r.id],
                 'result_values': r.claim_id.recovery_summary, 'user_id': self.env.uid, 'event_date': fields.Datetime.now()})

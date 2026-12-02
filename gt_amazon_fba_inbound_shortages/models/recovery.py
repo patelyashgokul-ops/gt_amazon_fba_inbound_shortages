@@ -198,7 +198,7 @@ class Recovery(models.Model):
                 if any(not rates.get(cur.id, (0, None))[1] or rates[cur.id][1] > r.recovery_date for cur in currencies):
                     raise UserError(_('Conversion pending: configure documented currency rates.'))
                 rate = r.currency_id._convert(1, r.company_currency_id, r.company_id, r.recovery_date, round=False)
-            r._put({'state': 'posted', 'exchange_rate': rate, 'rate_source': 'Odoo company dated currency rates' if rate != 1 else 'Company currency',
+            r._put({'state': 'posted', 'exchange_rate': rate, 'rate_source': 'Odoo company dated currency rates' if r.currency_id != r.company_currency_id else 'Company currency',
                 'company_amount': r.company_currency_id.round(r.amount * rate), 'posted_by': self.env.uid, 'posted_at': fields.Datetime.now()})
             r._event('posted')
             if r.reversal_of_id:

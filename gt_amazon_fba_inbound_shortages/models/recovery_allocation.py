@@ -158,7 +158,7 @@ class AllocationWizard(models.TransientModel):
             prior = c.cash_allocation_ids.filtered(lambda a: a.payment_id == p)
             used = sum(a.cash_amount * (-1 if a.original_id else 1) for a in prior)
             if self.operation == 'allocate':
-                if p.currency_id.compare_amounts(used + self.cash_amount, p.unallocated_cash) > 0 or rows[self.identity]['recovered'] + self.quantity > rows[self.identity]['submitted']:
+                if p.currency_id.compare_amounts(used + self.cash_amount, min(p.unallocated_cash, p.effective_amount)) > 0 or rows[self.identity]['recovered'] + self.quantity > rows[self.identity]['submitted']:
                     raise ValidationError(_('Allocation exceeds remaining payment amount or submitted units.'))
                 original = False
             else:
