@@ -100,7 +100,7 @@
         <p><span t-field="c.company_id.name"/> · <span t-field="c.name"/> · <span t-field="c.amazon_shipment_id"/></p>
         <p>Deadline: <span t-field="c.deadline_status"/>. Unknown deadlines do not establish eligibility.</p>
         <table style="width:100%;border-collapse:collapse"><thead><tr><th>Merchant SKU</th><th>FNSKU</th><th>Observed shortage</th><th>Proposed units</th><th>Prepared approval units</th></tr></thead><tbody>
-          <tr t-foreach="c.line_ids" t-as="l"><td t-field="l.merchant_sku"/><td t-field="l.fnsku"/><td t-field="l.original_shortage"/><td t-field="l.proposed_qty"/><td t-field="l.approved_qty"/></tr>
+          <tr t-foreach="c.line_ids" t-as="l"><td t-out="l.merchant_sku"/><td t-out="l.fnsku"/><td t-out="l.original_shortage"/><td t-out="l.proposed_qty"/><td t-out="l.approved_qty"/></tr>
         </tbody></table>
         <p t-field="c.investigation_notes"/>
         <p t-out="disclaimer"/>

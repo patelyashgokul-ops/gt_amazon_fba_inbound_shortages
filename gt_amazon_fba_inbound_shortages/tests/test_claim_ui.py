@@ -1,7 +1,9 @@
 import json
+from unittest.mock import patch
 from odoo import fields
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase
+from odoo.tests.common import ChromeBrowser
 from .common import FbaCase
 from .test_claims import TestClaims
 
@@ -55,8 +57,13 @@ class TestClaimUI(FbaCase, HttpCase):
           console.log('test successful');
         })();
         """
-        self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=130)
-        self.browser.take_screenshot(prefix='phase4_claim_submitted_').result(timeout=10)
+        original = ChromeBrowser._wait_code_ok
+        def capture(browser, *args, **kwargs):
+            result = original(browser, *args, **kwargs)
+            browser.take_screenshot(prefix='phase4_claim_submitted_').result(timeout=10)
+            return result
+        with patch.object(ChromeBrowser, '_wait_code_ok', capture):
+            self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=130)
         c.invalidate_recordset()
         self.assertEqual(c.case_id,'000BROWSER-TEST'); self.assertEqual(c.state,'submitted')
         self.assertEqual(c.submitted_revision_id.approved_qty,2)
