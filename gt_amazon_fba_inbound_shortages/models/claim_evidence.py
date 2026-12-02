@@ -285,6 +285,14 @@ class Checklist(models.Model):
 class ClaimAttachment(models.Model):
     _inherit = 'ir.attachment'
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            parent = self._fba_parent(vals.get('res_model'), vals.get('res_id'))
+            if parent and 'company_id' in vals and vals['company_id'] != parent.company_id.id:
+                raise AccessError(_('Reject cross-company FBA attachment creation; use the parent company.'))
+        return super().create(vals_list)
+
     def _claim_attachment_guard(self, parent):
         if parent and parent._name in ('gt.fba.evidence', 'gt.fba.claim.export'):
             parent._allowed_company()

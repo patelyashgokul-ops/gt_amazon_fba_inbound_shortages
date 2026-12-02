@@ -331,11 +331,15 @@ class TestClaims(FbaCase):
     def test_T114_T116_T121_T124_no_stock_or_accounting_mutation(self):
         frozen=self.s.snapshot; fingerprint=self.s.fingerprint
         moves=self.env['stock.move'].search_count([])
+        quants=[(q.id,q.quantity,q.reserved_quantity) for q in self.env['stock.quant'].search([])]
+        accounting=self.env['account.move'].search_count([]) if 'account.move' in self.env else None
         before=self.s.receipt_import_ids.ids
         c=self.approved()
         r=c.reconciliation_id; facts=[(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids]
         self.assertEqual((self.s.snapshot,self.s.fingerprint),(frozen,fingerprint))
         self.assertEqual(self.env['stock.move'].search_count([]),moves)
+        self.assertEqual([(q.id,q.quantity,q.reserved_quantity) for q in self.env['stock.quant'].search([])],quants)
+        if accounting is not None:self.assertEqual(self.env['account.move'].search_count([]),accounting)
         self.assertEqual([(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids],facts)
         self.assertFalse(c.submission_date)
         self.assertFalse(any(k.startswith('gt.fba.recovery') for k in self.env.registry.models))
@@ -542,6 +546,12 @@ class TestClaimDemo(TestReconciliationDemo):
             'missing_evidence_pct':80,'complete_evidence_pct':100,'partial_qty':27,'partial_cost':206,
             'approved_qty':c.approved_qty,'approved_cost':c.cost_basis,'revision':c.revision_id.number,
             'exports':[{'filename':e.filename,'sha256':e.checksum,'size':e.file_size} for e in exports]},indent=2))
+
+    def test_T13_overage_identity_cannot_enter_claim(self):
+        self.status();r=self.scenario([190,160,150]);self.review(r)
+        c=self.menv['gt.fba.claim'].browse(self.s.action_prepare_claim()['res_id'])
+        self.assertEqual(c.line_ids.mapped('merchant_sku'),['SKU-001'])
+        self.assertEqual(c.proposed_qty,10)
 
 
 # Reuse helpers without discovering the parent suite again for demo fixtures.
