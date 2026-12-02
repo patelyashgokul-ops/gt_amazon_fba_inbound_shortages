@@ -81,6 +81,8 @@ class Recovery(models.Model):
             vals = dict(incoming)
             c = self.env['gt.fba.claim'].browse(vals['claim_id'])
             c._lock()
+            if vals.get('recovery_date') and fields.Date.to_date(vals['recovery_date']) > fields.Date.today():
+                raise ValidationError(_('Recovery date must be an actual non-future date.'))
             if not c.submitted_revision_id:
                 raise UserError(_('Recovery requires an actually submitted immutable claim revision.'))
             if vals.get('company_id', c.company_id.id) != c.company_id.id:
@@ -264,6 +266,8 @@ class RecoveryLine(models.Model):
             r._lock()
             if r.state != 'draft':
                 raise AccessError(_('Only draft allocations may be created.'))
+            if vals.get('company_id', r.company_id.id) != r.company_id.id:
+                raise ValidationError(_('Allocation company must match its recovery.'))
             vals['company_id'] = r.company_id.id
         return super(RecoveryLine, clean_defaults(self)).create(vals_list)
 
