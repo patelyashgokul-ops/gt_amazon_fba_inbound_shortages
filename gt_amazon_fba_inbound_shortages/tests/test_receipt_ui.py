@@ -12,7 +12,7 @@ class TestReceiptUI(FbaCase, HttpCase):
         shipment,*_=self.ready();shipment.action_freeze_dispatch()
         profile=self.menv['gt.fba.import.profile'].create({'name':'Synthetic browser profile','company_id':self.company.id})
         action=self.env['ir.actions.act_window'].create({'name':'Receipt import browser smoke test',
-            'res_model':'gt.fba.import.wizard','view_mode':'form','context':json.dumps({
+            'res_model':'gt.fba.import.wizard','view_mode':'form','target':'new','context':json.dumps({
                 'default_company_id':self.company.id,'default_account_id':self.account.id,'default_shipment_id':shipment.id,
                 'default_profile_id':profile.id,'default_manual_asof':'2026-11-01 12:00:00',
                 'default_manual_provenance':'Synthetic browser fixture metadata'})})
