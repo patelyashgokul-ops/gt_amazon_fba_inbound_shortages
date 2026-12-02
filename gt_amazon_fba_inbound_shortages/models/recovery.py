@@ -257,6 +257,7 @@ class RecoveryLine(models.Model):
     def create(self, vals_list):
         operator(self.env)
         for vals in vals_list:
+            whole(vals.get('quantity', 0), positive=False)
             r = self.env['gt.fba.recovery'].browse(vals['recovery_id'])
             r._lock()
             if r.state != 'draft':
@@ -265,6 +266,8 @@ class RecoveryLine(models.Model):
         return super(RecoveryLine, clean_defaults(self)).create(vals_list)
 
     def write(self, vals):
+        if 'quantity' in vals:
+            whole(vals['quantity'], positive=False)
         self.recovery_id._lock()
         if any(r.state != 'draft' for r in self.recovery_id) or set(vals) - {'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference'}:
             raise AccessError(_('Posted or reviewed allocations are immutable.'))
