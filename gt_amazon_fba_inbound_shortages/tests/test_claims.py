@@ -365,7 +365,7 @@ class TestClaims(FbaCase):
         self.assertEqual([(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids],facts)
         self.assertEqual([(b.id,b.raw_checksum,bytes(b.attachment_id.raw)) for b in self.s.receipt_import_ids],receipts)
         self.assertFalse(c.submission_date)
-        self.assertFalse(any(k.startswith('gt.fba.recovery') for k in self.env.registry.models))
+        self.assertFalse(self.env['gt.fba.recovery'].search([('claim_id', '=', c.id)]))
 
     def test_T02_incomplete_coverage(self):
         r=TestReconciliation.partial(self)
