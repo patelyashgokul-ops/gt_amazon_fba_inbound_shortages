@@ -84,7 +84,7 @@ class TestClaims(FbaCase):
         c.action_approve_claim()
         return c
 
-    def fail(self, error, call):
+    def assert_blocked(self, error, call):
         with self.assertRaises(error), self.env.cr.savepoint():
             call()
 
@@ -94,60 +94,60 @@ class TestClaims(FbaCase):
         self.assertEqual((c.original_shortage, c.proposed_qty, c.exposure), (2, 2, 10))
         self.assertEqual(c.line_ids.identity, c.reconciliation_id.shortage_line_ids.canonical_identity)
         self.assertEqual(c.review_id, c.reconciliation_id.review_id)
-        self.fail(AccessError, lambda: self.menv['gt.fba.claim'].create({'shipment_id': self.s.id}))
+        self.assert_blocked(AccessError, lambda: self.menv['gt.fba.claim'].create({'shipment_id': self.s.id}))
 
     def test_T02_T03_T04_creation_guards(self):
         self.status(); self.batch(qty=10).action_apply()
-        self.fail(UserError, self.s.action_prepare_claim)
+        self.assert_blocked(UserError, self.s.action_prepare_claim)
         b=self.batch(qty=8, asof='2026-11-02 12:00:00')
         b.review_reason='Synthetic documented receipt correction'; b.action_manager_apply()
-        self.fail(UserError, self.s.action_prepare_claim)
+        self.assert_blocked(UserError, self.s.action_prepare_claim)
         r = self.s.current_reconciliation_id; self.review(r)
         self.status('receiving')
-        self.fail(UserError, self.s.action_prepare_claim)
+        self.assert_blocked(UserError, self.s.action_prepare_claim)
 
     def test_T08_T15_quantity_cost_and_frozen_facts(self):
         c = self.prepare(); l = c.line_ids
         for vals in ({'proposed_qty': 3}, {'approved_qty': 3}, {'proposed_qty': -1}, {'proposed_qty': 1.5}, {'approved_qty': float('nan')}, {'excluded_qty': 1, 'proposed_qty': 1}):
-            self.fail(ValidationError, lambda vals=vals: l.write(vals))
+            self.assert_blocked(ValidationError, lambda vals=vals: l.write(vals))
         l.write({'proposed_qty': 1, 'approved_qty': 1, 'excluded_qty': 1, 'exclusion_reason': 'SYNTHETIC documented exclusion.'})
         self.assertEqual((c.approved_qty, c.excluded_qty, c.cost_basis, c.exposure), (1, 1, 5, 10))
         self.product.standard_price = 100
         self.assertEqual(l.unit_cost, 5)
-        self.fail(AccessError, lambda: l.write({'unit_cost': 99}))
+        self.assert_blocked(AccessError, lambda: l.write({'unit_cost': 99}))
         self.assertEqual(l.cost_basis, c.currency_id.round(l.approved_qty*l.unit_cost))
 
     def test_T16_T19_policy_selection_version_and_overlap(self):
         c = self.prepare(); p = self.policy(); specific = self.policy(account=True, revision='SYNTHETIC-SPECIFIC')
         self.assertEqual(self.menv['gt.fba.policy']._select(c), specific)
-        self.fail(ValidationError, lambda: self.policy(revision='OVERLAP'))
+        self.assert_blocked(ValidationError, lambda: self.policy(revision='OVERLAP'))
         specific.action_verify_policy()
-        self.fail(UserError, lambda: specific.write({'latest_offset': 99}))
-        self.fail(AccessError, lambda: specific.requirement_ids.write({'name': 'altered'}))
-        self.fail(AccessError, lambda: p.write({'verification': 'verified'}))
-        self.fail(AccessError, lambda: self.policy(verification='verified'))
+        self.assert_blocked(UserError, lambda: specific.write({'latest_offset': 99}))
+        self.assert_blocked(AccessError, lambda: specific.requirement_ids.write({'name': 'altered'}))
+        self.assert_blocked(AccessError, lambda: p.write({'verification': 'verified'}))
+        self.assert_blocked(AccessError, lambda: self.policy(verification='verified'))
 
     def test_T20_T29_date_engine_boundaries(self):
         self.assertEqual(window(date(2024, 1, 31), 0, 1, 'months'), (date(2024,1,31), date(2024,2,29)))
         self.assertEqual(window(date(2023,1,31), 0, 1, 'months')[1], date(2023,2,28))
         self.assertEqual(window(date(2024,2,28), 0, 2, inclusive_start=False, inclusive_end=False), (date(2024,2,29), date(2024,2,29)))
         self.assertEqual(local_date('America/Los_Angeles', datetime(2026,12,2,1,tzinfo=timezone.utc)), date(2026,12,1))
-        self.fail(ValueError, lambda: window(None, 0, 1))
-        self.fail(ValidationError, lambda: self.policy(earliest_offset=50, latest_offset=1))
+        self.assert_blocked(ValueError, lambda: window(None, 0, 1))
+        self.assert_blocked(ValidationError, lambda: self.policy(earliest_offset=50, latest_offset=1))
         c = self.prepare(); p = self.policy()
         self.assertTrue(c.deadline_unknown); self.assertEqual(c.evidence_pct, 0)
         c._set_deadline(fields.Date.today()-timedelta(days=5), 'SYNTHETIC unverified policy anchor.')
         self.assertEqual(c.deadline_status, 'policy')
-        self.fail(UserError, c.action_submit_for_review)
+        self.assert_blocked(UserError, c.action_submit_for_review)
 
     def test_T22_T23_T28_T29_unknown_early_expired(self):
         c = self.prepare(); p = self.policy(earliest_offset=10, latest_offset=15); p.action_verify_policy()
         c._put({'policy_id': p.id})
         self.assertEqual(c.deadline_status, 'anchor')
         c._set_deadline(fields.Date.today(), 'SYNTHETIC anchor today.')
-        self.assertEqual(c.deadline_status, 'early'); self.fail(UserError, c.action_submit_for_review)
+        self.assertEqual(c.deadline_status, 'early'); self.assert_blocked(UserError, c.action_submit_for_review)
         c._set_deadline(fields.Date.today()-timedelta(days=40), 'SYNTHETIC expired anchor.')
-        self.assertEqual(c.deadline_status, 'passed'); self.fail(UserError, c.action_submit_for_review)
+        self.assertEqual(c.deadline_status, 'passed'); self.assert_blocked(UserError, c.action_submit_for_review)
 
     def test_T31_T33_reminders_idempotent_cleanup(self):
         c = self.prepare()
@@ -164,15 +164,15 @@ class TestClaims(FbaCase):
         c = self.prepare(); e = self.evidence(c)
         self.assertEqual(e.checksum, digest(e.attachment_id.raw)); self.assertFalse(e.attachment_id.public)
         for filename, data in [('empty.txt', b''), ('bad.pdf', b'not a PDF'), ('bad.png', b'not png'), ('bad.csv', b'<script>alert(1)</script>'), ('bad.exe', b'MZxxx'), ('bad.zip', b'PKxxx'), ('../bad.txt', b'X')]:
-            self.fail(ValidationError, lambda filename=filename, data=data: self.evidence(c, filename=filename, upload=base64.b64encode(data)))
-        self.fail(ValueError, lambda: document_type(b'x'*100,'large.txt',10))
+            self.assert_blocked(ValidationError, lambda filename=filename, data=data: self.evidence(c, filename=filename, upload=base64.b64encode(data)))
+        self.assert_blocked(ValueError, lambda: document_type(b'x'*100,'large.txt',10))
         self.assertEqual(e.status, 'pending')
 
     def test_T40_T46_T54_T119_T120_checklist_percentage(self):
         c = self.prepare(); self.assertEqual(c.evidence_pct,0)
         self.configure(c); self.complete(c,count=4)
         self.assertEqual((c.evidence_pct,c.missing_count),(80,1))
-        self.fail(UserError,c.action_submit_for_review)
+        self.assert_blocked(UserError,c.action_submit_for_review)
         self.complete(c,count=5)
         self.assertEqual((c.evidence_pct,c.missing_count),(100,0))
         req = c.checklist_ids[0]; e = self.evidence(c,'ownership')
@@ -180,23 +180,23 @@ class TestClaims(FbaCase):
         self.assertEqual(c.evidence_pct,80)
         e._reject('SYNTHETIC unreadable document')
         self.assertEqual(c.evidence_pct,80)
-        self.fail(UserError,req.action_verify_requirement)
-        self.fail(ValidationError,lambda: c.checklist_ids[-1].write({'evidence_ids':[Command.set(c.evidence_ids[:1].ids)]}))
+        self.assert_blocked(UserError,req.action_verify_requirement)
+        self.assert_blocked(ValidationError,lambda: c.checklist_ids[-1].write({'evidence_ids':[Command.set(c.evidence_ids[:1].ids)]}))
 
     def test_T47_T48_policy_alternative_controls(self):
         c=self.prepare(); self.configure(c)
         req=c.checklist_ids[0]
-        self.fail(AccessError,lambda:req.write({'status':'exception','waiver_reason':'bypass'}))
+        self.assert_blocked(AccessError,lambda:req.write({'status':'exception','waiver_reason':'bypass'}))
         w=self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'exception','reason':'Synthetic unsupported exception','requirement_id':req.id})
-        self.fail(UserError,w.action_execute)
+        self.assert_blocked(UserError,w.action_execute)
 
     def test_T49_T50_T61_history_immutability(self):
         c=self.approved(); rev=c.revision_id; e=rev.evidence_ids[0]
-        self.fail(AccessError,lambda:e.write({'title':'forged'}))
-        self.fail(AccessError,lambda:e.attachment_id.write({'raw':b'forged'}))
-        self.fail(AccessError,e.attachment_id.unlink)
-        self.fail(AccessError,lambda:rev.write({'snapshot':{}}))
-        self.fail(AccessError,rev.unlink)
+        self.assert_blocked(AccessError,lambda:e.write({'title':'forged'}))
+        self.assert_blocked(AccessError,lambda:e.attachment_id.write({'raw':b'forged'}))
+        self.assert_blocked(AccessError,e.attachment_id.unlink)
+        self.assert_blocked(AccessError,lambda:rev.write({'snapshot':{}}))
+        self.assert_blocked(AccessError,rev.unlink)
         replacement=self.evidence(c,e.category,supersedes_id=e.id)
         self.assertEqual(bytes(e.attachment_id.raw),('SYNTHETIC TEST DATA ONLY\n'+e.category).encode())
         self.assertEqual(c.state,'evidence_pending'); self.assertEqual(rev.status,'withdrawn')
@@ -208,12 +208,12 @@ class TestClaims(FbaCase):
         self.assertEqual(r.snapshot['reconciliation_id'],c.reconciliation_id.id)
         self.assertEqual(r.snapshot['lines'][0]['approved_qty'],2)
         self.assertEqual(c.external_status,'none'); self.assertFalse(c.case_id)
-        self.fail(AccessError,lambda:c.with_user(self.operator).action_approve_claim())
-        self.fail(UserError,lambda:c.line_ids.write({'approved_qty':1}))
+        self.assert_blocked(AccessError,lambda:c.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_approve_claim())
+        self.assert_blocked(UserError,lambda:c.line_ids.write({'approved_qty':1}))
 
     def test_T62_rejection_and_return(self):
         c=self.approved(); r=c.revision_id
-        self.fail(UserError,lambda:c._decision('reject',''))
+        self.assert_blocked(UserError,lambda:c._decision('reject',''))
         c._decision('return','SYNTHETIC correction required')
         self.assertEqual((c.state,r.status),('investigating','withdrawn'))
         self.assertEqual(len(c.revision_ids),1)
@@ -223,7 +223,7 @@ class TestClaims(FbaCase):
         self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
         self.assertTrue(c.stale); self.assertEqual(r.status,'withdrawn')
         self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
-        self.fail(UserError,c.action_submit_for_review)
+        self.assert_blocked(UserError,c.action_submit_for_review)
         self.review(self.s.current_reconciliation_id)
         c.action_refresh_claim_from_reconciliation()
         self.assertFalse(c.stale); self.assertEqual(c.proposed_qty,1); self.assertEqual(c.approved_qty,0)
@@ -231,13 +231,13 @@ class TestClaims(FbaCase):
 
     def test_T65_T88_T92_T97_submitted_source_change(self):
         c=self.approved(); rev=c.revision_id
-        self.fail(AccessError,lambda:c.with_user(self.operator)._record_submission('000001',fields.Date.today(),'Synthetic'))
+        self.assert_blocked(AccessError,lambda:c.with_user(self.operator).with_context(allowed_company_ids=[self.company.id])._record_submission('000001',fields.Date.today(),'Synthetic'))
         c._record_submission('000001',fields.Date.today(),'SYNTHETIC manually submitted test case; no Amazon call.')
         self.assertEqual(c.case_id,'000001'); self.assertEqual(c.external_status,'open')
         self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
         self.assertEqual(c.submitted_revision_id,rev); self.assertEqual(rev.approved_qty,2)
         self.assertTrue(c.material_changes); self.assertTrue(c.activity_ids.filtered(lambda a:'material-source' in a.summary))
-        self.fail(UserError,c.action_refresh_claim_from_reconciliation)
+        self.assert_blocked(UserError,c.action_refresh_claim_from_reconciliation)
         self.assertEqual(c.case_id,'000001'); self.assertEqual(self.s.action_prepare_claim()['res_id'],c.id)
 
     def test_T68_T87_pdf_zip_actual_integrity(self):
@@ -249,7 +249,7 @@ class TestClaims(FbaCase):
             self.assertTrue(z.read(prefix+'00_Claim_Summary.pdf').startswith(b'%PDF-'))
             reader=PdfFileReader(io.BytesIO(z.read(prefix+'00_Claim_Summary.pdf')))
             text=' '.join(page.extract_text() for page in reader.pages)
-            self.assertIn('Approved units: 2',text)
+            self.assertIn('Approvedunits:2', ''.join(text.split()))
             self.assertIn('10.00',text)
             self.assertIn('not an Amazon-issued document',text)
             manifest=json.loads(z.read(prefix+'08_Evidence_Manifest.json'))
@@ -283,16 +283,16 @@ class TestClaims(FbaCase):
     def test_T78_T79_T83_export_names_and_csv(self):
         self.assertTrue(csv_bytes([['=1+1',' +CMD','@SUM(A1)','normal']]).decode('utf-8-sig').startswith("'=1+1,' +CMD,'@SUM"))
         for name in ('../x','a/b','C:evil','a\\b','..'):
-            self.fail(ValueError,lambda name=name:safe_name(name))
+            self.assert_blocked(ValueError,lambda name=name:safe_name(name))
         c=self.prepare(); self.configure(c); self.complete(c)
         extra=self.evidence(c,filename='ownership.txt'); extra.action_verify_evidence()
         c.line_ids.write({'approved_qty':2}); c.action_submit_for_review(); c.action_approve_claim()
         self.assertEqual(len(c.revision_id.evidence_ids.filtered(lambda e:e.filename=='ownership.txt')),2)
 
     def test_T89_T91_T98_submission_correction_cancellation(self):
-        c=self.prepare(); self.fail(UserError,lambda:c._record_submission('000007',fields.Date.today(),'Synthetic'))
+        c=self.prepare(); self.assert_blocked(UserError,lambda:c._record_submission('000007',fields.Date.today(),'Synthetic'))
         self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2}); c.action_submit_for_review(); c.action_approve_claim()
-        self.fail(UserError,lambda:c._record_submission('000007',fields.Date.today()+timedelta(days=1),'Synthetic'))
+        self.assert_blocked(UserError,lambda:c._record_submission('000007',fields.Date.today()+timedelta(days=1),'Synthetic'))
         c._record_submission('000007',fields.Date.today(),'SYNTHETIC submission manually recorded.')
         self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'correct_case','reason':'SYNTHETIC transcription correction','case_id':'000008'}).action_execute()
         self.assertEqual(c.case_id,'000008'); self.assertTrue(c.event_ids.filtered(lambda e:e.event_type=='correction'))
@@ -314,19 +314,19 @@ class TestClaims(FbaCase):
     def test_T99_T113_security_direct_orm_and_companies(self):
         c=self.prepare(); e=self.evidence(c)
         for user in (self.operator,self.auditor):
-            self.fail(AccessError,lambda user=user:c.with_user(user).write({'state':'approved'}))
-            self.fail(AccessError,lambda user=user:e.with_user(user).write({'status':'verified'}))
-        self.fail(AccessError,lambda:e.with_user(self.operator).action_verify_evidence())
-        self.fail(AccessError,lambda:self.menv['gt.fba.claim.revision'].with_context(default_status='submitted',approved=True).create({'claim_id':c.id}))
-        self.fail(AccessError,lambda:c.event_ids.write({'summary':'forged'}))
-        self.fail(AccessError,lambda:c.with_user(self.auditor).action_generate_claim_pdf())
-        self.fail(AccessError,lambda:e.attachment_id.write({'company_id':self.other.id}))
-        self.fail(AccessError,lambda:e.attachment_id.write({'public':True}))
+            self.assert_blocked(AccessError,lambda user=user:c.with_user(user).with_context(allowed_company_ids=[self.company.id]).write({'state':'approved'}))
+            self.assert_blocked(AccessError,lambda user=user:e.with_user(user).with_context(allowed_company_ids=[self.company.id]).write({'status':'verified'}))
+        self.assert_blocked(AccessError,lambda:e.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_verify_evidence())
+        self.assert_blocked(AccessError,lambda:self.menv['gt.fba.claim.revision'].with_context(default_status='submitted',approved=True).create({'claim_id':c.id}))
+        self.assert_blocked(AccessError,lambda:c.event_ids.write({'summary':'forged'}))
+        self.assert_blocked(AccessError,lambda:c.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).action_generate_claim_pdf())
+        self.assert_blocked(AccessError,lambda:e.attachment_id.write({'company_id':self.other.id}))
+        self.assert_blocked(AccessError,lambda:e.attachment_id.write({'public':True}))
         foreign=c.with_context(allowed_company_ids=[self.other.id])
-        self.fail(AccessError,lambda:foreign.read(['name']))
-        self.fail(AccessError,lambda:e.with_context(allowed_company_ids=[self.other.id]).read(['title']))
-        self.fail(AccessError,lambda:c.line_ids.with_context(allowed_company_ids=[self.other.id]).read(['identity']))
-        self.fail(AccessError,lambda:e.attachment_id.with_context(allowed_company_ids=[self.other.id]).raw)
+        self.assert_blocked(AccessError,lambda:foreign.read(['name']))
+        self.assert_blocked(AccessError,lambda:e.with_context(allowed_company_ids=[self.other.id]).read(['title']))
+        self.assert_blocked(AccessError,lambda:c.line_ids.with_context(allowed_company_ids=[self.other.id]).read(['identity']))
+        self.assert_blocked(AccessError,lambda:e.attachment_id.with_context(allowed_company_ids=[self.other.id]).raw)
 
     def test_T114_T116_T121_T124_no_stock_or_accounting_mutation(self):
         frozen=self.s.snapshot; fingerprint=self.s.fingerprint
@@ -347,7 +347,7 @@ class TestClaims(FbaCase):
     def test_T02_incomplete_coverage(self):
         r=TestReconciliation.partial(self)
         self.assertEqual(r.coverage_status,'incomplete')
-        self.fail(UserError,r.shipment_id.action_prepare_claim)
+        self.assert_blocked(UserError,r.shipment_id.action_prepare_claim)
 
     def test_T15_currency_rounding_fractional_cost(self):
         other=self.shipment(); l=self.line(other,10); self.pack(l)
@@ -359,12 +359,12 @@ class TestClaims(FbaCase):
 
     def test_T36_T80_upload_package_limits(self):
         c=self.prepare(); self.account.evidence_max_mb=1
-        self.fail(ValidationError,lambda:self.evidence(c,upload=base64.b64encode(b'X'*(1024*1024+1))))
+        self.assert_blocked(ValidationError,lambda:self.evidence(c,upload=base64.b64encode(b'X'*(1024*1024+1))))
         self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
         self.account.package_max_files=4
         self.assertEqual(c.action_export_claim_package()['tag'],'display_notification')
         self.assertFalse(c.export_ids.filtered(lambda e:e.status=='success'))
-        self.fail(ValidationError,lambda:self.account.write({'package_max_mb':101}))
+        self.assert_blocked(ValidationError,lambda:self.account.write({'package_max_mb':101}))
 
     def test_T43_T44_optional_and_scoped_requirements(self):
         c=self.prepare();p=self.policy()
@@ -372,7 +372,7 @@ class TestClaims(FbaCase):
         p.action_verify_policy();c._set_deadline(fields.Date.today()-timedelta(days=1),'SYNTHETIC verified scope anchor.')
         self.complete(c,4);self.assertEqual((c.required_count,c.evidence_pct),(4,100))
         req=c.checklist_ids[-1];e=self.evidence(c,'delivery');e.action_verify_evidence()
-        self.fail(ValidationError,lambda:req.write({'evidence_ids':[Command.set(e.ids)]}))
+        self.assert_blocked(ValidationError,lambda:req.write({'evidence_ids':[Command.set(e.ids)]}))
         e2=self.evidence(c,'delivery',line_ids=[Command.set(c.line_ids.ids)]);e2.action_verify_evidence()
         req.write({'evidence_ids':[Command.set(e2.ids)]});req.action_verify_requirement()
         self.assertEqual(c.verified_count,4)
@@ -394,10 +394,10 @@ class TestClaims(FbaCase):
     def test_T53_T55_T56_T57_approval_revalidates(self):
         c=self.prepare();self.configure(c);self.complete(c);c.line_ids.write({'approved_qty':2});c.action_submit_for_review()
         c._put({'deadline_verified':False})
-        self.fail(UserError,c.action_approve_claim);c._put({'deadline_verified':True})
-        c._put({'stale':True});self.fail(UserError,c.action_approve_claim);c._put({'stale':False})
-        c.line_ids._update({'approved_qty':0});self.fail(UserError,c.action_approve_claim)
-        self.fail(AccessError,lambda:c.with_user(self.operator).action_approve_claim())
+        self.assert_blocked(UserError,c.action_approve_claim);c._put({'deadline_verified':True})
+        c._put({'stale':True});self.assert_blocked(UserError,c.action_approve_claim);c._put({'stale':False})
+        c.line_ids._update({'approved_qty':0});self.assert_blocked(UserError,c.action_approve_claim)
+        self.assert_blocked(AccessError,lambda:c.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).action_approve_claim())
 
     def test_T66_resolved_shortage_refresh(self):
         c=self.approved();rev=c.revision_id
@@ -405,14 +405,14 @@ class TestClaims(FbaCase):
         r=self.s.current_reconciliation_id;self.review(r,'reviewed')
         c.action_refresh_claim_from_reconciliation()
         self.assertEqual((c.proposed_qty,c.approved_qty),(0,0));self.assertEqual(rev.approved_qty,2)
-        self.fail(UserError,c.action_submit_for_review)
+        self.assert_blocked(UserError,c.action_submit_for_review)
 
     def test_T30_historical_outside_window_recording(self):
         c=self.prepare();self.configure(c);self.complete(c)
         e=self.evidence(c,'correspondence');e.action_verify_evidence()
         c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
         date=c.earliest_date-timedelta(days=1)
-        self.fail(UserError,lambda:c._record_submission('HIST-0001',date,'Synthetic ordinary out-of-window record.'))
+        self.assert_blocked(UserError,lambda:c._record_submission('HIST-0001',date,'Synthetic ordinary out-of-window record.'))
         c._record_submission('HIST-0001',date,'SYNTHETIC explicit historical manager review with correspondence; no timeliness assertion.',historical=True,evidence=e)
         self.assertEqual(c.submission_date,date)
         self.assertTrue(c.event_ids.filtered(lambda e:'Historical outside-window' in e.summary))
@@ -423,7 +423,7 @@ class TestClaims(FbaCase):
         c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
         late=c.deadline+timedelta(days=1)
         with patch('odoo.addons.gt_amazon_fba_inbound_shortages.models.claim.local_date',return_value=late+timedelta(days=2)):
-            self.fail(UserError,lambda:c._record_submission('LATE-0001',late,'SYNTHETIC late ordinary submission.'))
+            self.assert_blocked(UserError,lambda:c._record_submission('LATE-0001',late,'SYNTHETIC late ordinary submission.'))
             c._record_submission('LATE-0001',late,'SYNTHETIC historical late manual recording; verified evidence, no timeliness claim.',historical=True,evidence=e)
         self.assertEqual(c.submission_date,late)
 
@@ -488,7 +488,7 @@ class TestClaims(FbaCase):
         conflict=self.policy(revision='SYNTHETIC-CONFLICT',active=False)
         with self.env.cr.savepoint():
             self.env.cr.execute('UPDATE gt_fba_policy SET active=true WHERE id=%s',[conflict.id]);conflict.invalidate_recordset()
-            self.fail(UserError,lambda:self.menv['gt.fba.policy']._select(c))
+            self.assert_blocked(UserError,lambda:self.menv['gt.fba.policy']._select(c))
 
     def test_authorized_source_attachment_linking(self):
         c=self.prepare()
@@ -502,11 +502,11 @@ class TestClaims(FbaCase):
         c=self.approved();rev=c.revision_id;c.action_generate_claim_pdf()
         export=c.export_ids.filtered(lambda e:e.status=='success')
         c._decision('return','SYNTHETIC historical approval withdrawal.')
-        action=export.with_user(self.auditor).action_download();self.assertIn('/web/content/',action['url'])
+        action=export.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).action_download();self.assertIn('/web/content/',action['url'])
         html,_=self.menv['ir.actions.report']._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids)
         self.assertIn(b'HISTORICAL',html)
-        self.fail(AccessError,lambda:export.with_user(self.auditor).write({'attachment_id':False}))
-        self.fail(AccessError,lambda:self.menv['ir.actions.report'].with_context(allowed_company_ids=[self.other.id])._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids))
+        self.assert_blocked(AccessError,lambda:export.with_user(self.auditor).with_context(allowed_company_ids=[self.company.id]).write({'attachment_id':False}))
+        self.assert_blocked(AccessError,lambda:self.menv['ir.actions.report'].with_context(allowed_company_ids=[self.other.id])._render_qweb_html('gt_amazon_fba_inbound_shortages.report_claim_summary',rev.ids))
 
 
 @tagged('post_install','-at_install','fba_phase4')
@@ -524,7 +524,7 @@ class TestClaimDemo(TestReconciliationDemo):
     def test_T117_T120_demo_full_partial_evidence(self):
         c=self.prepare(); c._put({'name':'FBA-CLM-DEMO-001'}); self.configure(c); self.complete(c,4)
         self.assertEqual((c.original_shortage,c.exposure,c.evidence_pct,c.missing_count),(30,230,80,1))
-        self.fail(UserError,c.action_submit_for_review)
+        self.assert_blocked(UserError,c.action_submit_for_review)
         self.complete(c)
         for l in c.line_ids:
             if l.merchant_sku=='SKU-002':
@@ -558,5 +558,5 @@ class TestClaimDemo(TestReconciliationDemo):
 for _name in list(TestReconciliationDemo.__dict__):
     if _name.startswith('test_') and callable(getattr(TestReconciliationDemo, _name)):
         setattr(TestClaimDemo, _name, None)
-for _name in ('policy','configure','evidence','complete','fail'):
+for _name in ('policy','configure','evidence','complete','assert_blocked'):
     setattr(TestClaimDemo, _name, getattr(TestClaims, _name))
