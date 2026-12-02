@@ -55,7 +55,7 @@ class ClaimPackage(models.Model):
     def _pdf(self, revision):
         self._allowed_company()
         revision._allowed_company()
-        pdf, kind = self.env['ir.actions.report'].with_company(self.company_id)._render_qweb_pdf(
+        pdf, kind = self.env['ir.actions.report'].with_company(self.company_id).with_context(force_report_rendering=True)._render_qweb_pdf(
             'gt_amazon_fba_inbound_shortages.report_claim_summary', res_ids=revision.ids)
         if kind != 'pdf' or not pdf.startswith(b'%PDF-'):
             raise UserError(_('Odoo PDF rendering did not return a real PDF. Configure a supported wkhtmltopdf installation.'))
@@ -113,7 +113,7 @@ class ClaimPackage(models.Model):
                 raise AccessError(_('Approved submission scope contains a document not authorized for external sharing.'))
             # ID prefix provides stable collision safety, even on case-insensitive extractors.
             path = '%s/%s_%s' % (folders.get(item['category'], '07_Additional_Evidence'), e.id, safe_name(item['filename']))
-            entries[path] = e.attachment_id.raw
+            entries[path] = bytes(e.attachment_id.raw)
             manifest_files.append(dict(item, archive_path=root + path))
         manifest = {'claim_reference': s['claim'], 'revision': revision.number, 'revision_fingerprint': revision.fingerprint,
             'amazon_shipment_id': s['amazon_shipment_id'], 'seller': s['seller'], 'marketplace': s['marketplace'],

@@ -203,6 +203,7 @@ class Checklist(models.Model):
 
     def _retire(self):
         self._update({'active': False})
+        self.flush_recordset(['active'])
 
     def _scope(self):
         for r in self:

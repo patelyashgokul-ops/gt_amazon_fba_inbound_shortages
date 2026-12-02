@@ -98,7 +98,8 @@ class TestClaims(FbaCase):
     def test_T02_T03_T04_creation_guards(self):
         self.status(); self.batch(qty=10).action_apply()
         self.fail(UserError, self.s.action_prepare_claim)
-        self.batch(qty=8, asof='2026-11-02 12:00:00').action_apply()
+        b=self.batch(qty=8, asof='2026-11-02 12:00:00')
+        b.review_reason='Synthetic documented receipt correction'; b.action_manager_apply()
         self.fail(UserError, self.s.action_prepare_claim)
         r = self.s.current_reconciliation_id; self.review(r)
         self.status('receiving')
@@ -196,7 +197,7 @@ class TestClaims(FbaCase):
         self.fail(AccessError,lambda:rev.write({'snapshot':{}}))
         self.fail(AccessError,rev.unlink)
         replacement=self.evidence(c,e.category,supersedes_id=e.id)
-        self.assertEqual(e.attachment_id.raw,('SYNTHETIC TEST DATA ONLY\n'+e.category).encode())
+        self.assertEqual(bytes(e.attachment_id.raw),('SYNTHETIC TEST DATA ONLY\n'+e.category).encode())
         self.assertEqual(c.state,'evidence_pending'); self.assertEqual(rev.status,'withdrawn')
 
     def test_T52_T59_T58_approval_revision(self):
@@ -207,7 +208,7 @@ class TestClaims(FbaCase):
         self.assertEqual(r.snapshot['lines'][0]['approved_qty'],2)
         self.assertEqual(c.external_status,'none'); self.assertFalse(c.case_id)
         self.fail(AccessError,lambda:c.with_user(self.operator).action_approve_claim())
-        self.fail(AccessError,lambda:c.line_ids.write({'approved_qty':1}))
+        self.fail(UserError,lambda:c.line_ids.write({'approved_qty':1}))
 
     def test_T62_rejection_and_return(self):
         c=self.approved(); r=c.revision_id
@@ -240,7 +241,7 @@ class TestClaims(FbaCase):
 
     def test_T68_T87_pdf_zip_actual_integrity(self):
         c=self.approved(); c.action_generate_claim_pdf(); c.action_export_claim_package()
-        export=c.export_ids.filtered(lambda e:e.export_type=='zip'); raw=export.attachment_id.raw
+        export=c.export_ids.filtered(lambda e:e.export_type=='zip'); raw=bytes(export.attachment_id.raw)
         self.assertEqual(digest(raw),export.checksum)
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             names=z.namelist(); prefix=c.name+'/'
@@ -249,7 +250,7 @@ class TestClaims(FbaCase):
             self.assertEqual(manifest['revision_fingerprint'],c.revision_id.fingerprint)
             for item in manifest['evidence']:
                 self.assertEqual(digest(z.read(item['archive_path'])),item['checksum'])
-                self.assertEqual(z.read(item['archive_path']),self.menv['gt.fba.evidence'].browse(item['id']).attachment_id.raw)
+                self.assertEqual(z.read(item['archive_path']),bytes(self.menv['gt.fba.evidence'].browse(item['id']).attachment_id.raw))
             for row in z.read(prefix+'09_SHA256SUMS.txt').decode().splitlines():
                 checksum,path=row.split('  ',1); self.assertEqual(digest(z.read(prefix+path)),checksum)
             self.assertTrue(all(not n.startswith('/') and '..' not in n and '\\' not in n for n in names))
@@ -257,7 +258,7 @@ class TestClaims(FbaCase):
         evidence_dir=Path(__file__).resolve().parents[1]/'.test'/'phase4_samples'
         evidence_dir.mkdir(exist_ok=True)
         (evidence_dir/'synthetic_claim.zip').write_bytes(raw)
-        (evidence_dir/'synthetic_claim.pdf').write_bytes(c.export_ids.filtered(lambda e:e.export_type=='pdf').attachment_id.raw)
+        (evidence_dir/'synthetic_claim.pdf').write_bytes(bytes(c.export_ids.filtered(lambda e:e.export_type=='pdf').attachment_id.raw))
         (evidence_dir/'integrity.json').write_text(json.dumps({'zip_sha256':digest(raw),'entries':names,'manifest':manifest},indent=2))
         logging.getLogger(__name__).info('REAL PDF AND ZIP GENERATED: %s SHA256=%s',evidence_dir, digest(raw))
 
