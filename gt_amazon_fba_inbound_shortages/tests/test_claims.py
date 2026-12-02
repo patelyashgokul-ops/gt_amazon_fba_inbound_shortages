@@ -1,0 +1,368 @@
+"""Phase 4 synthetic acceptance. Grouped assertions map to T01–T126 in .test traceability."""
+import base64
+import io
+import json
+import logging
+import zipfile
+from datetime import date, datetime, timezone, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+from odoo import Command, fields
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+from .common import FbaCase
+from .test_reconciliation import TestReconciliation
+from .test_reconciliation_demo import TestReconciliationDemo
+from ..models.claim_tools import digest, window, local_date, document_type, safe_name, csv_bytes, canonical
+
+
+@tagged('post_install', '-at_install', 'fba_phase4')
+class TestClaims(FbaCase):
+    batch = TestReconciliation.batch
+    row = TestReconciliation.row
+    status = TestReconciliation.status
+    review = TestReconciliation.review
+
+    def setUp(self):
+        super().setUp()
+        self.s, self.dispatch, self.carton, self.content = self.ready()
+        self.s.action_freeze_dispatch()
+        self.profile = self.menv['gt.fba.import.profile'].create({'name': 'SYNTHETIC Phase 4', 'company_id': self.company.id})
+
+    def prepare(self, qty=8):
+        self.status()
+        self.batch(qty=qty).action_apply()
+        r = self.s.current_reconciliation_id
+        if r.shortage_units:
+            self.review(r)
+        action = self.s.action_prepare_claim()
+        c = self.menv['gt.fba.claim'].browse(action['res_id'])
+        c.write({'manager_id': self.manager.id, 'investigation_notes': 'SYNTHETIC TEST: checked source discrepancy, documents and identity.'})
+        return c
+
+    def policy(self, account=False, **extra):
+        vals = {'name': 'SYNTHETIC TEST POLICY — NOT AMAZON RULES', 'company_id': self.company.id,
+            'marketplace_identifier': self.account.marketplace_identifier, 'account_id': self.account.id if account else False,
+            'effective_start': '2020-01-01', 'revision': 'SYNTHETIC-1', 'anchor_type': 'other',
+            'earliest_offset': 0, 'latest_offset': 45, 'timezone': 'America/Los_Angeles',
+            'source_url': 'https://example.invalid/synthetic-policy',
+            'source_reference': 'SYNTHETIC TEST FIXTURE. These offsets are not an Amazon policy.',
+            'requirement_ids': [Command.create({'company_id': self.company.id, 'name': 'SYNTHETIC '+cat,
+                'category': cat, 'scope': 'claim'}) for cat in ('ownership', 'packing', 'tracking', 'receipt', 'delivery')]}
+        vals.update(extra)
+        return self.menv['gt.fba.policy'].create(vals)
+
+    def configure(self, c, **extra):
+        p = self.policy(**extra)
+        p.action_verify_policy()
+        c._set_deadline(fields.Date.today() - timedelta(days=5), 'SYNTHETIC TEST anchor verified by manager; not an actual delivery record.')
+        return p
+
+    def evidence(self, c, category='ownership', **extra):
+        vals = {'claim_id': c.id, 'company_id': c.company_id.id, 'category': category,
+            'title': 'SYNTHETIC TEST DOCUMENT — '+category, 'filename': category+'.txt',
+            'source': 'Synthetic automated test fixture; not issued by Amazon, supplier or carrier.',
+            'upload': base64.b64encode(('SYNTHETIC TEST DATA ONLY\n'+category).encode()), 'external_share': True}
+        vals.update(extra)
+        return self.menv['gt.fba.evidence'].create(vals)
+
+    def complete(self, c, count=5):
+        for req in c.checklist_ids[:count]:
+            e = self.evidence(c, req.category)
+            e.action_verify_evidence()
+            req.write({'evidence_ids': [Command.set(e.ids)]})
+            req.action_verify_requirement()
+
+    def approved(self):
+        c = self.prepare()
+        self.configure(c)
+        self.complete(c)
+        c.line_ids.write({'approved_qty': 2})
+        c.action_submit_for_review()
+        c.action_approve_claim()
+        return c
+
+    def fail(self, error, call):
+        with self.assertRaises(error), self.env.cr.savepoint():
+            call()
+
+    def test_T01_T05_T07_creation_idempotent_identity(self):
+        c = self.prepare()
+        self.assertEqual(c.id, self.s.action_prepare_claim()['res_id'])
+        self.assertEqual((c.original_shortage, c.proposed_qty, c.exposure), (2, 2, 10))
+        self.assertEqual(c.line_ids.identity, c.reconciliation_id.shortage_line_ids.canonical_identity)
+        self.assertEqual(c.review_id, c.reconciliation_id.review_id)
+        self.fail(AccessError, lambda: self.menv['gt.fba.claim'].create({'shipment_id': self.s.id}))
+
+    def test_T02_T03_T04_creation_guards(self):
+        self.status(); self.batch(qty=10).action_apply()
+        self.fail(UserError, self.s.action_prepare_claim)
+        self.batch(qty=8, asof='2026-11-02 12:00:00').action_apply()
+        self.fail(UserError, self.s.action_prepare_claim)
+        r = self.s.current_reconciliation_id; self.review(r)
+        self.status('receiving')
+        self.fail(UserError, self.s.action_prepare_claim)
+
+    def test_T08_T15_quantity_cost_and_frozen_facts(self):
+        c = self.prepare(); l = c.line_ids
+        for vals in ({'proposed_qty': 3}, {'approved_qty': 3}, {'proposed_qty': -1}, {'proposed_qty': 1.5}, {'approved_qty': float('nan')}, {'excluded_qty': 1, 'proposed_qty': 1}):
+            self.fail(ValidationError, lambda vals=vals: l.write(vals))
+        l.write({'proposed_qty': 1, 'approved_qty': 1, 'excluded_qty': 1, 'exclusion_reason': 'SYNTHETIC documented exclusion.'})
+        self.assertEqual((c.approved_qty, c.excluded_qty, c.cost_basis, c.exposure), (1, 1, 5, 10))
+        self.product.standard_price = 100
+        self.assertEqual(l.unit_cost, 5)
+        self.fail(AccessError, lambda: l.write({'unit_cost': 99}))
+        self.assertEqual(l.cost_basis, c.currency_id.round(l.approved_qty*l.unit_cost))
+
+    def test_T16_T19_policy_selection_version_and_overlap(self):
+        c = self.prepare(); p = self.policy(); specific = self.policy(account=True, revision='SYNTHETIC-SPECIFIC')
+        self.assertEqual(self.menv['gt.fba.policy']._select(c), specific)
+        self.fail(ValidationError, lambda: self.policy(revision='OVERLAP'))
+        specific.action_verify_policy()
+        self.fail(UserError, lambda: specific.write({'latest_offset': 99}))
+        self.fail(AccessError, lambda: specific.requirement_ids.write({'name': 'altered'}))
+        self.fail(AccessError, lambda: p.write({'verification': 'verified'}))
+        self.fail(AccessError, lambda: self.policy(verification='verified'))
+
+    def test_T20_T29_date_engine_boundaries(self):
+        self.assertEqual(window(date(2024, 1, 31), 0, 1, 'months'), (date(2024,1,31), date(2024,2,29)))
+        self.assertEqual(window(date(2023,1,31), 0, 1, 'months')[1], date(2023,2,28))
+        self.assertEqual(window(date(2024,2,28), 0, 2, inclusive_start=False, inclusive_end=False), (date(2024,2,29), date(2024,2,29)))
+        self.assertEqual(local_date('America/Los_Angeles', datetime(2026,12,2,1,tzinfo=timezone.utc)), date(2026,12,1))
+        self.fail(ValueError, lambda: window(None, 0, 1))
+        self.fail(ValidationError, lambda: self.policy(earliest_offset=50, latest_offset=1))
+        c = self.prepare(); p = self.policy()
+        self.assertTrue(c.deadline_unknown); self.assertEqual(c.evidence_pct, 0)
+        c._set_deadline(fields.Date.today()-timedelta(days=5), 'SYNTHETIC unverified policy anchor.')
+        self.assertEqual(c.deadline_status, 'policy')
+        self.fail(UserError, c.action_submit_for_review)
+
+    def test_T22_T23_T28_T29_unknown_early_expired(self):
+        c = self.prepare(); p = self.policy(earliest_offset=10, latest_offset=15); p.action_verify_policy()
+        c._put({'policy_id': p.id})
+        self.assertEqual(c.deadline_status, 'anchor')
+        c._set_deadline(fields.Date.today(), 'SYNTHETIC anchor today.')
+        self.assertEqual(c.deadline_status, 'early'); self.fail(UserError, c.action_submit_for_review)
+        c._set_deadline(fields.Date.today()-timedelta(days=40), 'SYNTHETIC expired anchor.')
+        self.assertEqual(c.deadline_status, 'passed'); self.fail(UserError, c.action_submit_for_review)
+
+    def test_T31_T33_reminders_idempotent_cleanup(self):
+        c = self.prepare()
+        self.menv['gt.fba.claim']._cron_claim_reminders()
+        self.menv['gt.fba.claim']._cron_claim_reminders()
+        self.assertEqual(len(c.activity_ids.filtered(lambda a: 'verify-deadline' in (a.summary or ''))),1)
+        self.configure(c, latest_offset=6)
+        self.menv['gt.fba.claim']._cron_claim_reminders(); self.menv['gt.fba.claim']._cron_claim_reminders()
+        self.assertFalse(c.activity_ids.filtered(lambda a: 'verify-deadline' in (a.summary or '')))
+        self.assertEqual(len(c.activity_ids.filtered(lambda a: 'deadline-' in (a.summary or ''))),1)
+        c._decision('cancel', 'SYNTHETIC cancellation reason'); self.assertFalse(c.activity_ids)
+
+    def test_T34_T39_upload_validation_and_hash(self):
+        c = self.prepare(); e = self.evidence(c)
+        self.assertEqual(e.checksum, digest(e.attachment_id.raw)); self.assertFalse(e.attachment_id.public)
+        for filename, data in [('empty.txt', b''), ('bad.pdf', b'not a PDF'), ('bad.png', b'not png'), ('bad.csv', b'<script>alert(1)</script>'), ('bad.exe', b'MZxxx'), ('bad.zip', b'PKxxx'), ('../bad.txt', b'X')]:
+            self.fail(ValidationError, lambda filename=filename, data=data: self.evidence(c, filename=filename, upload=base64.b64encode(data)))
+        self.fail(ValueError, lambda: document_type(b'x'*100,'large.txt',10))
+        self.assertEqual(e.status, 'pending')
+
+    def test_T40_T46_T54_T119_T120_checklist_percentage(self):
+        c = self.prepare(); self.assertEqual(c.evidence_pct,0)
+        self.configure(c); self.complete(c,count=4)
+        self.assertEqual((c.evidence_pct,c.missing_count),(80,1))
+        self.fail(UserError,c.action_submit_for_review)
+        self.complete(c,count=5)
+        self.assertEqual((c.evidence_pct,c.missing_count),(100,0))
+        req = c.checklist_ids[0]; e = self.evidence(c,'ownership')
+        req.write({'evidence_ids':[Command.set(e.ids)]})
+        self.assertEqual(c.evidence_pct,80)
+        e._reject('SYNTHETIC unreadable document')
+        self.assertEqual(c.evidence_pct,80)
+        self.fail(UserError,req.action_verify_requirement)
+        self.fail(ValidationError,lambda: c.checklist_ids[-1].write({'evidence_ids':[Command.set(c.evidence_ids[:1].ids)]}))
+
+    def test_T47_T48_policy_alternative_controls(self):
+        c=self.prepare(); self.configure(c)
+        req=c.checklist_ids[0]
+        self.fail(AccessError,lambda:req.write({'status':'exception','waiver_reason':'bypass'}))
+        w=self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'exception','reason':'Synthetic unsupported exception','requirement_id':req.id})
+        self.fail(UserError,w.action_execute)
+
+    def test_T49_T50_T61_history_immutability(self):
+        c=self.approved(); rev=c.revision_id; e=rev.evidence_ids[0]
+        self.fail(AccessError,lambda:e.write({'title':'forged'}))
+        self.fail(AccessError,lambda:e.attachment_id.write({'raw':b'forged'}))
+        self.fail(AccessError,e.attachment_id.unlink)
+        self.fail(AccessError,lambda:rev.write({'snapshot':{}}))
+        self.fail(AccessError,rev.unlink)
+        replacement=self.evidence(c,e.category,supersedes_id=e.id)
+        self.assertEqual(e.attachment_id.raw,('SYNTHETIC TEST DATA ONLY\n'+e.category).encode())
+        self.assertEqual(c.state,'evidence_pending'); self.assertEqual(rev.status,'withdrawn')
+
+    def test_T52_T59_T58_approval_revision(self):
+        c=self.approved(); r=c.revision_id; c.action_approve_claim()
+        self.assertEqual(len(c.revision_ids),1)
+        self.assertEqual(r.fingerprint,digest(canonical(r.snapshot).encode()))
+        self.assertEqual(r.snapshot['reconciliation_id'],c.reconciliation_id.id)
+        self.assertEqual(r.snapshot['lines'][0]['approved_qty'],2)
+        self.assertEqual(c.external_status,'none'); self.assertFalse(c.case_id)
+        self.fail(AccessError,lambda:c.with_user(self.operator).action_approve_claim())
+        self.fail(AccessError,lambda:c.line_ids.write({'approved_qty':1}))
+
+    def test_T62_rejection_and_return(self):
+        c=self.approved(); r=c.revision_id
+        self.fail(UserError,lambda:c._decision('reject',''))
+        c._decision('return','SYNTHETIC correction required')
+        self.assertEqual((c.state,r.status),('investigating','withdrawn'))
+        self.assertEqual(len(c.revision_ids),1)
+
+    def test_T63_T67_new_receipt_invalidates_unsubmitted(self):
+        c=self.approved(); r=c.revision_id; before=r.snapshot
+        self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
+        self.assertTrue(c.stale); self.assertEqual(r.status,'withdrawn')
+        self.fail(UserError,c.action_export_claim_package)
+        self.fail(UserError,c.action_submit_for_review)
+        self.review(self.s.current_reconciliation_id)
+        c.action_refresh_claim_from_reconciliation()
+        self.assertFalse(c.stale); self.assertEqual(c.proposed_qty,1); self.assertEqual(c.approved_qty,0)
+        self.assertEqual(r.snapshot,before); self.assertEqual(len(self.s.claim_ids),1)
+
+    def test_T65_T88_T92_T97_submitted_source_change(self):
+        c=self.approved(); rev=c.revision_id
+        self.fail(AccessError,lambda:c.with_user(self.operator)._record_submission('000001',fields.Date.today(),'Synthetic'))
+        c._record_submission('000001',fields.Date.today(),'SYNTHETIC manually submitted test case; no Amazon call.')
+        self.assertEqual(c.case_id,'000001'); self.assertEqual(c.external_status,'open')
+        self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
+        self.assertEqual(c.submitted_revision_id,rev); self.assertEqual(rev.approved_qty,2)
+        self.assertTrue(c.material_changes); self.assertTrue(c.activity_ids.filtered(lambda a:'material-source' in a.summary))
+        self.fail(UserError,c.action_refresh_claim_from_reconciliation)
+        self.assertEqual(c.case_id,'000001'); self.assertEqual(self.s.action_prepare_claim()['res_id'],c.id)
+
+    def test_T68_T87_pdf_zip_actual_integrity(self):
+        c=self.approved(); c.action_generate_claim_pdf(); c.action_export_claim_package()
+        export=c.export_ids.filtered(lambda e:e.export_type=='zip'); raw=export.attachment_id.raw
+        self.assertEqual(digest(raw),export.checksum)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            names=z.namelist(); prefix=c.name+'/'
+            self.assertTrue(z.read(prefix+'00_Claim_Summary.pdf').startswith(b'%PDF-'))
+            manifest=json.loads(z.read(prefix+'08_Evidence_Manifest.json'))
+            self.assertEqual(manifest['revision_fingerprint'],c.revision_id.fingerprint)
+            for item in manifest['evidence']:
+                self.assertEqual(digest(z.read(item['archive_path'])),item['checksum'])
+                self.assertEqual(z.read(item['archive_path']),self.menv['gt.fba.evidence'].browse(item['id']).attachment_id.raw)
+            for row in z.read(prefix+'09_SHA256SUMS.txt').decode().splitlines():
+                checksum,path=row.split('  ',1); self.assertEqual(digest(z.read(prefix+path)),checksum)
+            self.assertTrue(all(not n.startswith('/') and '..' not in n and '\\' not in n for n in names))
+        count=len(c.export_ids); c.action_export_claim_package(); self.assertEqual(len(c.export_ids),count)
+        evidence_dir=Path(__file__).resolve().parents[1]/'.test'/'phase4_samples'
+        evidence_dir.mkdir(exist_ok=True)
+        (evidence_dir/'synthetic_claim.zip').write_bytes(raw)
+        (evidence_dir/'synthetic_claim.pdf').write_bytes(c.export_ids.filtered(lambda e:e.export_type=='pdf').attachment_id.raw)
+        (evidence_dir/'integrity.json').write_text(json.dumps({'zip_sha256':digest(raw),'entries':names,'manifest':manifest},indent=2))
+        logging.getLogger(__name__).info('REAL PDF AND ZIP GENERATED: %s SHA256=%s',evidence_dir, digest(raw))
+
+    def test_T51_T86_integrity_failure_and_render_failure(self):
+        c=self.approved()
+        e=c.revision_id.evidence_ids[0]
+        self.env.cr.execute('UPDATE gt_fba_evidence SET checksum=%s WHERE id=%s',['0'*64,e.id]); e.invalidate_recordset()
+        self.fail(UserError,c.action_export_claim_package); self.assertFalse(c.export_ids)
+        self.env.cr.execute('UPDATE gt_fba_evidence SET checksum=%s WHERE id=%s',[digest(e.attachment_id.raw),e.id]); e.invalidate_recordset()
+        with patch.object(type(c),'_pdf',side_effect=UserError('Synthetic renderer failure')):
+            self.fail(UserError,c.action_export_claim_package)
+        self.assertFalse(c.export_ids)
+
+    def test_T78_T79_T83_export_names_and_csv(self):
+        self.assertTrue(csv_bytes([['=1+1',' +CMD','@SUM(A1)','normal']]).decode('utf-8-sig').startswith("'=1+1,' +CMD,'@SUM"))
+        for name in ('../x','a/b','C:evil','a\\b','..'):
+            self.fail(ValueError,lambda name=name:safe_name(name))
+        c=self.prepare(); self.configure(c); self.complete(c)
+        extra=self.evidence(c,filename='ownership.txt'); extra.action_verify_evidence()
+        c.line_ids.write({'approved_qty':2}); c.action_submit_for_review(); c.action_approve_claim()
+        self.assertEqual(len(c.revision_id.evidence_ids.filtered(lambda e:e.filename=='ownership.txt')),2)
+
+    def test_T89_T91_T98_submission_correction_cancellation(self):
+        c=self.prepare(); self.fail(UserError,lambda:c._record_submission('000007',fields.Date.today(),'Synthetic'))
+        self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2}); c.action_submit_for_review(); c.action_approve_claim()
+        self.fail(UserError,lambda:c._record_submission('000007',fields.Date.today()+timedelta(days=1),'Synthetic'))
+        c._record_submission('000007',fields.Date.today(),'SYNTHETIC submission manually recorded.')
+        self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'correct_case','reason':'SYNTHETIC transcription correction','case_id':'000008'}).action_execute()
+        self.assertEqual(c.case_id,'000008'); self.assertTrue(c.event_ids.filtered(lambda e:e.event_type=='correction'))
+        c._decision('cancel','SYNTHETIC documented case withdrawal, not external confirmation.')
+        self.assertEqual(c.case_id,'000008'); self.assertEqual(c.submitted_revision_id.status,'submitted')
+
+    def test_T93_T96_additional_evidence_external_decision(self):
+        c=self.approved(); c._record_submission('000009',fields.Date.today(),'SYNTHETIC submission')
+        rev=c.submitted_revision_id; fingerprint=rev.fingerprint
+        w=self.menv['gt.fba.claim.wizard'].create({'claim_id':c.id,'company_id':c.company_id.id,'operation':'additional',
+            'reason':'SYNTHETIC Amazon response requests another packing record.','external_reference':'SYNTHETIC-RESPONSE-01',
+            'next_followup':fields.Date.today()+timedelta(days=2),'requested_category':'additional','owner_id':self.manager.id})
+        w.action_execute(); self.assertEqual(c.state,'additional'); self.assertEqual(c.submitted_revision_id,rev)
+        self.assertEqual(rev.fingerprint,fingerprint); self.assertEqual(len(self.s.claim_ids),1)
+        e=self.evidence(c,'correspondence'); e.action_verify_evidence()
+        w.write({'operation':'response','external_status':'approved','evidence_id':e.id,'reason':'SYNTHETIC verified external response, no cash receipt.'})
+        w.action_execute(); self.assertEqual(c.external_status,'approved'); self.assertNotEqual(c.state,'resolved')
+
+    def test_T99_T113_security_direct_orm_and_companies(self):
+        c=self.prepare(); e=self.evidence(c)
+        for user in (self.operator,self.auditor):
+            self.fail(AccessError,lambda user=user:c.with_user(user).write({'state':'approved'}))
+            self.fail(AccessError,lambda user=user:e.with_user(user).write({'status':'verified'}))
+        self.fail(AccessError,lambda:e.with_user(self.operator).action_verify_evidence())
+        self.fail(AccessError,lambda:self.menv['gt.fba.claim.revision'].with_context(default_status='submitted',approved=True).create({'claim_id':c.id}))
+        self.fail(AccessError,lambda:c.event_ids.write({'summary':'forged'}))
+        self.fail(AccessError,lambda:c.with_user(self.auditor).action_generate_claim_pdf())
+        self.fail(AccessError,lambda:e.attachment_id.write({'company_id':self.other.id}))
+        self.fail(AccessError,lambda:e.attachment_id.write({'public':True}))
+        foreign=c.with_context(allowed_company_ids=[self.other.id])
+        self.fail(AccessError,lambda:foreign.read(['name']))
+        self.fail(AccessError,lambda:e.with_context(allowed_company_ids=[self.other.id]).read(['title']))
+        self.fail(AccessError,lambda:c.line_ids.with_context(allowed_company_ids=[self.other.id]).read(['identity']))
+        self.fail(AccessError,lambda:e.attachment_id.with_context(allowed_company_ids=[self.other.id]).raw)
+
+    def test_T114_T116_T121_T124_no_stock_or_accounting_mutation(self):
+        frozen=self.s.snapshot; fingerprint=self.s.fingerprint
+        moves=self.env['stock.move'].search_count([])
+        before=self.s.receipt_import_ids.ids
+        c=self.approved()
+        r=c.reconciliation_id; facts=[(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids]
+        self.assertEqual((self.s.snapshot,self.s.fingerprint),(frozen,fingerprint))
+        self.assertEqual(self.env['stock.move'].search_count([]),moves)
+        self.assertEqual([(l.id,l.shortage_qty,l.unit_cost) for l in r.line_ids],facts)
+        self.assertFalse(c.submission_date)
+        self.assertFalse(any(k.startswith('gt.fba.recovery') for k in self.env.registry.models))
+
+
+@tagged('post_install','-at_install','fba_phase4')
+class TestClaimDemo(TestReconciliationDemo):
+    # A distinct fixture verifies the exact three-identity commercial demonstration.
+    scenario=TestReconciliationDemo.scenario
+
+    def prepare(self, qty=8):
+        self.status(); r=self.scenario([190,135,145]); self.review(r)
+        c=self.menv['gt.fba.claim'].browse(self.s.action_prepare_claim()['res_id'])
+        c.write({'manager_id':self.manager.id,'investigation_notes':'SYNTHETIC FBA-DEMO-001 claim investigation.'})
+        return c
+
+    # Avoid inheriting every one-SKU test with incompatible demo setup.
+    def test_T117_T120_demo_full_partial_evidence(self):
+        c=self.prepare(); self.configure(c); self.complete(c,4)
+        self.assertEqual((c.original_shortage,c.exposure,c.evidence_pct,c.missing_count),(30,230,80,1))
+        self.fail(UserError,c.action_submit_for_review)
+        self.complete(c)
+        for l in c.line_ids:
+            if l.merchant_sku=='SKU-002':
+                l.write({'proposed_qty':12,'approved_qty':12,'excluded_qty':3,'exclusion_reason':'SYNTHETIC documented partial eligibility.'})
+            else:l.write({'approved_qty':l.proposed_qty})
+        self.assertEqual((c.approved_qty,c.excluded_qty,c.cost_basis,c.exposure,c.evidence_pct),(27,3,206,230,100))
+        l=c.line_ids.filtered(lambda l:l.merchant_sku=='SKU-002')
+        l.write({'proposed_qty':15,'approved_qty':15,'excluded_qty':0})
+        c.action_submit_for_review(); c.action_approve_claim()
+        self.assertEqual((c.approved_qty,c.cost_basis),(30,230))
+
+
+# Reuse helpers without discovering the parent suite again for demo fixtures.
+for _name in list(TestReconciliationDemo.__dict__):
+    if _name.startswith('test_'):
+        setattr(TestClaimDemo, _name, None)
+for _name in ('policy','configure','evidence','complete','fail'):
+    setattr(TestClaimDemo, _name, getattr(TestClaims, _name))

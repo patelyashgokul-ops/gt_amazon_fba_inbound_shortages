@@ -8,3 +8,4 @@ from . import test_reconciliation
 from . import test_reconciliation_concurrency
 from . import test_reconciliation_demo
 from . import test_reconciliation_ui
+from . import test_claims

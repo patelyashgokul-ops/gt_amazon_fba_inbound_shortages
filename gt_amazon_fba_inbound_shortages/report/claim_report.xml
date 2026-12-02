@@ -9,7 +9,6 @@
     <field name="name">Amazon FBA Inbound Shortage — Claim Summary</field>
     <field name="model">gt.fba.claim.revision</field><field name="report_type">qweb-pdf</field>
     <field name="report_name">gt_amazon_fba_inbound_shortages.claim_summary</field>
-    <field name="report_file">gt_amazon_fba_inbound_shortages.claim_summary</field>
     <field name="paperformat_id" ref="claim_paperformat"/>
   </record>
   <template id="claim_summary">
