@@ -41,7 +41,7 @@
     };
     const select = async (name,value,root=scope()) => {
         const w=await wait(()=>widget(name,root),'selection '+name);
-        const labels={closed:'Closed',ready:'Mark Ready for Claim Preparation',dispatch:'Actual dispatch date',ownership:'Ownership Proof',review:'Under Review'};
+        const labels={closed:'Closed',ready:'Mark Ready for Claim Preparation',dispatch:'Actual dispatch date',ownership:'Ownership Proof',review:'Under Review',additional:'Additional Supporting Document'};
         (await wait(()=>all('.o_select_menu_toggler',w)[0],'selection control '+name)).click();
         const label=labels[value]||value;
         (await wait(()=>all('[data-choice-index]').find(e=>e.textContent.trim()===label),'selection choice '+label)).click();
@@ -188,7 +188,7 @@
     await select('category','ownership');await input('title','SYNTHETIC customer ownership proof');
     await input('source','SYNTHETIC QA document; no actual customer invoice');await check('external_share');
     await upload('upload','SYNTHETIC-ownership.txt','SYNTHETIC CUSTOMER DOCUMENT\nOwnership proof used only in local QA.\n');
-    await save();await click('action_verify_evidence');const evidenceName=widget('name').innerText.trim();
+    await save();await click('action_verify_evidence');let evidenceName=widget('name').innerText.trim();
     await open('gt.fba.claim',claimId);await tab('Evidence Checklist');
     row=await wait(()=>all('.o_data_row',widget('checklist_ids'))[0],'mandatory checklist row');
     await editCell(row,'evidence_ids',evidenceName,'relation');await save();await click('action_verify_requirement');
@@ -206,6 +206,21 @@
     await input('external_reference','SYNTHETIC-RESPONSE-UI-001');await input('reason','SYNTHETIC external case under review');await click('action_execute');
     await click('action_schedule_followup');await input('reason','SYNTHETIC customer follow-up');
     await input('next_followup','12/10/2026');await click('action_execute');
+    step('Record an additional-evidence request and preserve original submitted history');
+    await click('action_request_additional_evidence');
+    await input('reason','SYNTHETIC customer additional source');await input('external_reference','SYNTHETIC-REQUEST-UI-001');
+    await select('requested_category','additional');await input('next_followup','12/10/2026');await click('action_execute');
+    await open('gt.fba.evidence');await relation('claim_id',shipmentReference);await select('category','additional');
+    await input('title','SYNTHETIC response and recovery source');await input('source','SYNTHETIC QA case response, inventory/cash references and correction basis; no real Amazon correspondence');
+    await check('external_share');await upload('upload','SYNTHETIC-case-recovery-source.txt',
+        'SYNTHETIC QA ONLY\nCase SYNTHETIC-CASE-UI-001: one found unit, two distinct cash units for USD 9; reverse one cash unit and USD 4. Later receipt 7 includes the same found unit. No additional allocation.\n');
+    await save();await click('action_verify_evidence');evidenceName=widget('name').innerText.trim();
+    await open('gt.fba.claim',claimId);await tab('Evidence Checklist');
+    row=await wait(()=>all('.o_data_row',widget('checklist_ids')).find(e=>e.textContent.includes('SYNTHETIC customer additional source')),'additional checklist row');
+    await editCell(row,'evidence_ids',evidenceName,'relation');await save();await click('action_verify_requirement');
+    await click('action_approve_supplement');await click('action_export_claim_package');
+    await open('gt.fba.claim',claimId);await click('action_record_supplement');
+    await input('external_reference','SYNTHETIC-SUPPLEMENT-UI-001');await input('reason','SYNTHETIC manually recorded supplemental source provision');await click('action_execute');
     step('Record inventory recovery with exact submitted SKU allocation');
     await click('action_record_inventory_recovery');await tab('Transaction Information');
     await input('external_reference','SYNTHETIC-FOUND-UI-001');await input('source','SYNTHETIC verified physically found unit');
@@ -215,7 +230,8 @@
     await tab('Evidence Documents');
     const add=all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0];if(add)add.click();
     await pause(300);(await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'recovery evidence')).click();
-    const choose=all('.modal button').find(e=>e.textContent.trim()==='Select');if(choose)choose.click();
+    const choose=all('.modal button').find(e=>e.textContent.trim().startsWith('Select'));if(choose)choose.click();
+    await wait(()=>!all('.modal').length,'selected recovery evidence');await pause(300);
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
     step('Record partial cash reimbursement and a partial reversal');
     await open('gt.fba.claim',claimId);await click('action_record_cash_reimbursement');await input('amount',9);
@@ -225,7 +241,8 @@
     await input('explanation','SYNTHETIC two cash units distinct from found unit',row);
     await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
     (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'cash evidence')).click();
-    const chooseCash=all('.modal button').find(e=>e.textContent.trim()==='Select');if(chooseCash)chooseCash.click();
+    const chooseCash=all('.modal button').find(e=>e.textContent.trim().startsWith('Select'));if(chooseCash)chooseCash.click();
+    await wait(()=>!all('.modal').length,'selected cash evidence');await pause(300);
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
     await click('action_reverse_recovery');await input('amount',4);await tab('Transaction Information');
     await input('external_reference','SYNTHETIC-REVERSE-UI-001');await input('source','SYNTHETIC partial cash correction');
@@ -235,10 +252,19 @@
     await input('source_line_reference','SYNTHETIC-REVERSE-LINE-001',row);await input('explanation','SYNTHETIC documented partial reversal',row);
     await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
     (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'reversal evidence')).click();
-    const chooseReverse=all('.modal button').find(e=>e.textContent.trim()==='Select');if(chooseReverse)chooseReverse.click();
+    const chooseReverse=all('.modal button').find(e=>e.textContent.trim().startsWith('Select'));if(chooseReverse)chooseReverse.click();
+    await wait(()=>!all('.modal').length,'selected reversal evidence');await pause(300);
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
     step('Review later receipt candidates/conflicts and administratively resolve remaining units');
+    await open('gt.fba.shipment',shipmentId);await click('action_import_receipt');await relation('profile_id','SYNTHETIC customer generic CSV');
+    await upload('upload','SYNTHETIC-customer-later.csv','Shipment ID,Merchant SKU,Received Quantity,Report Timestamp\n'+shipmentReference+','+sku+',7,2026-12-02T12:00:00Z\n','text/csv');
+    await click('action_preview');await click('action_validate');await click('action_apply');
     await open('gt.fba.claim',claimId);await click('action_review_later_receipts');
+    (await wait(()=>all('.o_data_row')[0]?.querySelector('.o_data_cell'),'actual recovery conflict')).click();await pause(350);
+    await click('action_review');await input('reason','SYNTHETIC reviewed exact receipt/cash sources: receipt includes the previously posted found unit; no additional allocation');
+    await relation('evidence_ids',evidenceName);await click('action_execute');
+    await open('gt.fba.claim',claimId);await click('action_review_material_change');
+    await input('reason','SYNTHETIC reviewed later receipt against unchanged submitted baseline and resolved overlap');await click('action_execute');
     await open('gt.fba.claim',claimId);await click('action_close_with_unrecovered_units');
     await input('reason','SYNTHETIC administrative closure with two unresolved units; no recovery fabricated');await click('action_execute');
     step('Review live operational dashboard and reporting menus');

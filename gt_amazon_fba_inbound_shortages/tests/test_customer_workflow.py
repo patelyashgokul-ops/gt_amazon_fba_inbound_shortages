@@ -53,6 +53,12 @@ class TestCustomerWorkflow(FbaCase, HttpCase):
         claim=self.menv['gt.fba.claim'].search([('shipment_id','=',shipment.id)])
         self.assertTrue(claim.submitted_revision_id)
         self.assertEqual(claim.state,'resolved')
+        self.assertEqual((shipment.receipt_units,claim.total_recovered_units,claim.unresolved_units,claim.actual_net_cash),(7,2,2,5))
+        self.assertEqual(len(claim.revision_ids),2)
+        self.assertEqual(len(claim.submitted_revision_id.snapshot['lines']),1)
+        self.assertFalse(claim.pending_conflict_count)
+        self.assertTrue(claim.recovery_review_ids.filtered(lambda r:r.state=='dismissed'))
+        self.assertEqual((picking.state,move.quantity),('done',10))
         self.assertTrue(claim.export_ids.filtered(lambda e:e.export_type=='zip' and e.status=='success'))
         result={'status':'PASSED','synthetic':True,'method':'One native browser session, customer configuration through resolution',
             'shipment_id':shipment.id,'claim_id':claim.id,'state':claim.state,'dispatched':shipment.dispatched_units,
