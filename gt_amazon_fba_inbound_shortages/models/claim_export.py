@@ -1,8 +1,7 @@
-import base64
 import io
 import zipfile
 
-from odoo import api, fields, models, _
+from odoo import fields, models, _
 from odoo.exceptions import AccessError, UserError
 from .common import manager
 from .claim_tools import canonical, digest, safe_name, csv_bytes, DISCLAIMER

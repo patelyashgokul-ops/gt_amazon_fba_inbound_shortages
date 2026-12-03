@@ -4,6 +4,7 @@ All source documents, policy offsets and commercial transactions are synthetic.
 No Amazon-native report compatibility or policy approval is inferred.
 """
 import hashlib
+import base64
 import io
 import json
 from pathlib import Path, PurePosixPath
@@ -84,6 +85,7 @@ class TestRelease(TestRecoveryDemo, HttpCase):
         self._save('regression','commercial_example.json',json.dumps(observed,indent=2,default=str).encode())
 
     def test_release_pdf_long_evidence_and_historical(self):
+        self.products[0].name = 'SYNTHETIC long product description: ' + ('protective mobile cover with reinforced edges and retail packaging; ' * 5)
         c = self.prepare(); self.configure(c); self.complete(c)
         for i in range(20):
             self.evidence(c,'additional',filename='SYNTHETIC-%02d.txt'%i,
@@ -106,6 +108,17 @@ class TestRelease(TestRecoveryDemo, HttpCase):
         self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2})
         c.action_submit_for_review(); c.action_approve_claim()
         self._save('reports','single_sku.pdf',c._pdf(c.revision_id))
+
+    def test_release_pdf_other_currency_and_logo(self):
+        self.company.currency_id = self.env.ref('base.EUR')
+        self.company.logo = base64.b64encode((Path(__file__).resolve().parents[1]/'static/description/icon.png').read_bytes())
+        self.s,self.dispatch,self.carton,self.content = self.ready()
+        self.s.action_freeze_dispatch()
+        c = TestClaims.prepare(self)
+        self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2})
+        c.action_submit_for_review(); c.action_approve_claim()
+        self.assertEqual(c.currency_id.name,'EUR')
+        self._save('reports','eur_custom_logo.pdf',c._pdf(c.revision_id))
 
     def test_release_authentic_ui_screens(self):
         c,cash = self.combined()
