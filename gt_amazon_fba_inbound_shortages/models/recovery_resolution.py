@@ -539,6 +539,10 @@ class ResolutionWizard(models.TransientModel):
                 'resolution_reason': self.reason, 'resolved_by': self.env.uid, 'resolved_at': fields.Datetime.now()})
 
             c._recovery_audit('claim_reopened' if self.operation == 'reopen' else 'claim_closed_' + self.operation, self.reason)
+            if self.operation != 'reopen':
+                marker = 'FBA:%s:reversal-' % c.id
+                for activity in c.activity_ids.filtered(lambda a: a.summary and a.summary.startswith(marker)):
+                    activity.action_feedback(feedback='Reviewed in the documented internal claim resolution.')
 
         return {'type': 'ir.actions.act_window_close'}
 
