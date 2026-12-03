@@ -102,9 +102,12 @@ class Dashboard(models.AbstractModel):
         cards.append({'key': 'percentage', 'label': 'Weighted unit recovery %', 'value': 100 * c['total_recovered_units'] / c['effective_submitted_units'] if c['effective_submitted_units'] else 0, 'model': C._name, 'domain': claims})
         charts = []
         charts.append({'title': 'Shipment status Â· current dispatch cohort', 'rows': [{'label': key, 'value': count} for key, count in Q._read_group(rec, ['classification'], ['__count'])]})
+        missing_receipts = S.search_count(shipments + [('current_reconciliation_id', '=', False)])
+        if missing_receipts:
+            charts[0]['rows'].append({'label': 'No receipt / incomplete coverage', 'value': missing_receipts})
         charts.append({'title': 'Claim pipeline Â· creation dates', 'rows': [{'label': key, 'value': count} for key, count in C._read_group(claims, ['state'], ['__count'])]})
         charts.append({'title': 'Recovery breakdown Â· claim cohort', 'rows': [{'label': key.replace('_', ' ').title(), 'value': c[key]} for key in ('inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'unresolved_units')]})
-        charts.append({'title': 'Current known shortages by dispatch month (not historical as-of)', 'rows': [{'label': str(month), 'value': qty} for month, qty in Q._read_group(rec, ['dispatch_date:month'], ['shortage_units:sum'])]})
+        charts.append({'title': 'Current known shortages by dispatch month (not historical as-of)', 'rows': [{'label': str(month), 'value': qty, 'exposure': exposure, 'unknown_identities': unknown} for month, qty, exposure, unknown in Q._read_group(rec, ['dispatch_date:month'], ['shortage_units:sum','known_exposure:sum','unreported_identity_count:sum'])]})
         charts.append({'title': 'Actual cash by transaction month Â· gross / reversal / net', 'rows': [{'label': str(month), 'value': net, 'gross': gross, 'reversal': reversal} for month, gross, reversal, net in R._read_group(cash_domain, ['recovery_date:month'], ['ledger_gross_cash:sum', 'ledger_cash_reversal:sum', 'ledger_net_cash:sum'])]})
         for card in cards:
             card['tone'] = 'danger' if card['key'] in ('unresolved_units','unresolved_cost','known_exposure','shortage_units','conflicts') else 'warning' if card['key'] in ('incomplete','unknown','deadlines','evidence','stale') else 'success' if card['key'] in ('ledger_net_cash','total_recovered_units','inventory_found_units','cash_reimbursed_units','percentage') else 'blue'

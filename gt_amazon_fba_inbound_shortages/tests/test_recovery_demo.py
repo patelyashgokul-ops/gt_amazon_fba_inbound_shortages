@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from odoo import Command, fields
 from odoo.tests import tagged
+from odoo.exceptions import ValidationError
 from .test_claims import TestClaimDemo
 from .test_recovery_operations import TestRecoveryOperations
 
@@ -28,6 +29,8 @@ class TestRecoveryDemo(TestClaimDemo):
 
     def baseline(self):
         c = self.full_claim()
+        c.action_generate_claim_pdf(); c.action_export_claim_package()
+        self.original_exports = {e.id:bytes(e.attachment_id.raw) for e in c.export_ids if e.status == 'success'}
         c._record_submission('SYNTHETIC-DEMO-P5', fields.Date.today(), 'SYNTHETIC submitted case for demonstration only.')
         self.assertEqual((c.original_shortage, c.exposure, c.effective_submitted_units, c.unresolved_cost), (30, 230, 30, 230))
         self.assertEqual((c.total_recovered_units, c.actual_net_cash), (0, 0))
@@ -58,6 +61,9 @@ class TestRecoveryDemo(TestClaimDemo):
         self.assertEqual((c.actual_net_cash, c.unresolved_units), (114, 7))
         self.scenario([196, 140, 145], date='2026-11-02 12:00:00')
         self.assertTrue(c.pending_conflict_count)
+        for export in c.export_ids:
+            if export.id in self.original_exports:
+                self.assertEqual(bytes(export.attachment_id.raw),self.original_exports[export.id])
         self.assertEqual(c.total_recovered_units, 23)
         evidence = {'synthetic': True, 'recovered': c.total_recovered_units, 'net_cash': c.actual_net_cash,
             'unresolved': c.unresolved_units, 'unresolved_cost': c.unresolved_cost, 'cash_variance_after_reversal': c.cash_variance,
@@ -73,6 +79,15 @@ class TestRecoveryDemo(TestClaimDemo):
 
     def test_I_administrative_closure(self):
         c, _cash = self.combined()
+        self.assert_blocked(ValidationError, lambda:self.transaction(c,'found',[1,0,0],[0,0,0],'SYNTHETIC-EXCESS-FULL-SKU'))
         self.decision(c, 'unrecovered').action_execute()
         self.assertEqual((c.total_recovered_units, c.unresolved_units, c.unresolved_cost), (25, 5, 48))
         self.assertAlmostEqual(c.unit_recovery_percentage, 83.33333333)
+
+    def test_partial_unknown_receipts_and_identity_capacity(self):
+        c=self.baseline()
+        self.scenario([None,140,145],date='2026-11-02 12:00:00',partial=True)
+        self.assertEqual((c.total_recovered_units,c.unresolved_units),(0,30))
+        self.assertEqual(len(c.recovery_review_ids),1)
+        self.assertEqual(c.recovery_review_ids.candidate_units,5)
+        self.assertEqual(c.recovery_review_ids.identity,c.line_ids.filtered(lambda l:l.merchant_sku=='SKU-002').identity)

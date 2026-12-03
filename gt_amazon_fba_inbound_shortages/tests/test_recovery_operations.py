@@ -103,6 +103,9 @@ class TestRecoveryOperations(FbaCase):
         self.batch(qty=9, asof='2026-11-02 12:00:00').action_apply()
         c.action_review_later_receipts(); c.action_review_later_receipts()
         self.assertEqual(len(c.recovery_review_ids), 1)
+        activity_count = len(c.activity_ids)
+        self.menv['gt.fba.claim']._cron_recovery_review(); self.menv['gt.fba.claim']._cron_recovery_review()
+        self.assertEqual(len(c.activity_ids), activity_count)
         w = self.decision(c, 'conflict', review_id=c.recovery_review_ids.id)
         self.assert_blocked(AccessError, lambda: w.with_user(self.operator).action_execute())
         self.assert_blocked(AccessError, lambda: c.recovery_review_ids.write({'state': 'authorized'}))
@@ -221,7 +224,9 @@ class TestRecoveryOperations(FbaCase):
                 'line_ids': [Command.create({'identity': p.line_ids.identity, 'quantity': qty, 'cash_amount': money,
                     'original_line_id': p.line_ids.id, 'explanation': 'SYNTHETIC reversal allocation', 'source_line_reference': ref})]})
         a = reverse('SYNTHETIC-REV-A', 1, 3); self.post(a)
-        over = reverse('SYNTHETIC-REV-OVER', 2, 6)
+        over = reverse('SYNTHETIC-REV-OVER', 1, 6)
+        over_quantity = reverse('SYNTHETIC-REV-OVER-QTY', 2, 1)
+        self.assert_blocked(ValidationError, over_quantity.action_submit_for_verification)
         self.assert_blocked(ValidationError, over.action_submit_for_verification)
         b = reverse('SYNTHETIC-REV-B', 1, 5); self.post(b)
         self.assertEqual((p.state, p.effective_units, p.effective_amount), ('fully_reversed', 0, 0))
@@ -273,8 +278,103 @@ class TestRecoveryOperations(FbaCase):
         model = self.menv['gt.fba.recovery']
         first = model.prepare_recovery_transaction(values)
         self.post(model.browse(first['id']))
+        duplicate_document = self.evidence(c);duplicate_document.action_verify_evidence()
+        values['evidence_ids'] = [Command.set(duplicate_document.ids)]
         second = model.prepare_recovery_transaction(values)
         self.assertEqual(first['id'], second['id'])
         self.assertTrue(second['duplicate'])
         self.assertEqual(c.actual_net_cash,20)
         self.assertEqual(len(model.browse(first['id']).event_ids.filtered(lambda e:e.kind=='duplicate_detected')),1)
+    def test_failed_posting_rolls_back_official_values(self):
+        c = self.submitted()
+        a = self.recovery(c, qty=1, ref='SYNTHETIC-FIRST')
+        b = self.recovery(c, qty=2, ref='SYNTHETIC-COMPETING')
+        for r in (a,b):
+            r.action_submit_for_verification(); r.action_verify_recovery()
+        a.action_post_recovery()
+        events = len(b.event_ids)
+        self.assert_blocked(ValidationError, b.action_post_recovery)
+        b.invalidate_recordset()
+        self.assertEqual((b.state,len(b.event_ids),bool(b.posted_at)),('verified',events,False))
+        self.assertEqual((c.total_recovered_units,c.actual_net_cash),(1,4))
+
+    def test_inventory_reversal_without_stock_mutation(self):
+        c = self.submitted()
+        before = [(q.id,q.quantity,q.reserved_quantity) for q in self.env['stock.quant'].search([])]
+        moves = self.env['stock.move'].search_count([])
+        original = self.recovery(c,kind='found',qty=2,amount=0)
+        self.post(original)
+        rev = self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'inventory_reverse',
+            'external_reference':'SYNTHETIC-INVENTORY-REV','source':'SYNTHETIC verified inventory correction',
+            'reversal_of_id':original.id,'reversal_reason':'SYNTHETIC one-unit inventory reversal',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)],'line_ids':[Command.create({'identity':original.line_ids.identity,
+                'quantity':1,'original_line_id':original.line_ids.id,'explanation':'SYNTHETIC physical correction',
+                'source_line_reference':'SYNTHETIC-INVENTORY-REV-1'})]})
+        self.post(rev)
+        self.assertEqual((original.state,original.effective_units,c.total_recovered_units,c.actual_net_cash),('posted',1,1,0))
+        self.assertEqual(self.env['stock.move'].search_count([]),moves)
+        self.assertEqual([(q.id,q.quantity,q.reserved_quantity) for q in self.env['stock.quant'].search([])],before)
+
+    def test_currency_rounding_and_original_currency_aggregation(self):
+        c = self.submitted()
+        p = self.recovery(c,qty=0,amount=1.01);p.line_ids.unlink();self.post(p)
+        first = self.decision(c,'allocate',payment_id=p.id,identity=c.line_ids.identity,
+            quantity=0,cash_amount=0.505,external_reference='SYNTHETIC-ROUND-A')
+        first.action_execute()
+        self.assertEqual(c.cash_allocation_ids.cash_amount,0.51)
+        self.assert_blocked(ValidationError,self.decision(c,'allocate',payment_id=p.id,identity=c.line_ids.identity,
+            quantity=0,cash_amount=0.505,external_reference='SYNTHETIC-ROUND-B').action_execute)
+        self.decision(c,'allocate',payment_id=p.id,identity=c.line_ids.identity,
+            quantity=0,cash_amount=0.50,external_reference='SYNTHETIC-ROUND-C').action_execute()
+        self.assertEqual((c.unallocated_cash,c.actual_net_cash,c.total_recovered_units),(0,1.01,0))
+        eur=self.env.ref('base.EUR')
+        draft=self.recovery(c,ref='SYNTHETIC-OTHER-CURRENCY');draft.write({'currency_id':eur.id})
+        self.assert_blocked(UserError,lambda:self.menv['gt.fba.recovery']._read_group([('claim_id','=',c.id)],[],['amount:sum']))
+
+    def test_date_basis_and_unknown_deadlines(self):
+        from datetime import timedelta
+        old_date=fields.Date.today()-timedelta(days=60)
+        self.s=self.shipment(dispatch_date=old_date)
+        line=self.line(self.s,10);self.pack(line);self.approve(self.s);self.s.action_prepare_dispatch();self.s.action_freeze_dispatch()
+        c=self.submitted();self.post(self.recovery(c))
+        service=self.menv['gt.fba.dashboard']
+        common={'account_id':c.account_id.id,'claim_status':'submitted'}
+        dispatch={v['key']:v['value'] for v in service.dashboard_data(dict(common,date_from=str(old_date),date_to=str(old_date)))['cards']}
+        self.assertEqual((dispatch['shipments'],dispatch['submitted'],dispatch['ledger_net_cash']),(1,0,0))
+        current={v['key']:v['value'] for v in service.dashboard_data(dict(common,date_from=str(fields.Date.today()),date_to=str(fields.Date.today())))['cards']}
+        self.assertEqual((current['shipments'],current['submitted'],current['ledger_net_cash']),(0,1,4))
+
+    def test_external_decision_is_not_recovery(self):
+        c=self.submitted()
+        e=self.evidence(c,'correspondence');e.action_verify_evidence()
+        w=self.menv['gt.fba.claim.wizard'].create({'company_id':c.company_id.id,'claim_id':c.id,'operation':'response',
+            'reason':'SYNTHETIC reported approval, no payment','external_reference':'SYNTHETIC-APPROVAL','external_status':'approved','evidence_id':e.id})
+        w.action_execute()
+        self.assertEqual((c.actual_net_cash,c.total_recovered_units,c.unresolved_units),(0,0,2))
+        w.write({'external_status':'rejected','reason':'SYNTHETIC case rejection, no recovery'})
+        w.action_execute()
+        self.assertEqual((c.actual_net_cash,c.total_recovered_units,c.unresolved_units),(0,0,2))
+        self.assertEqual(self.s.action_prepare_claim()['res_id'],c.id)
+
+    def test_weighted_percentage_across_different_claim_sizes(self):
+        from datetime import timedelta
+        a=self.submitted();self.post(self.recovery(a,qty=1,ref='SYNTHETIC-WEIGHT-A'))
+        self.s,self.dispatch,self.carton,self.content=self.ready(qty=20);self.s.action_freeze_dispatch()
+        b=self.prepare()
+        b._set_deadline(fields.Date.today()-timedelta(days=5),'SYNTHETIC verified second-case date')
+        self.complete(b);b.line_ids.write({'approved_qty':10});b.action_submit_for_review();b.action_approve_claim()
+        b._record_submission('SYNTHETIC-WEIGHT-CASE-B',fields.Date.today(),'SYNTHETIC second weighted case')
+        self.post(self.recovery(b,qty=9,amount=40,ref='SYNTHETIC-WEIGHT-B'))
+        cards={v['key']:v['value'] for v in self.menv['gt.fba.dashboard'].dashboard_data({'account_id':a.account_id.id})['cards']}
+        self.assertAlmostEqual(cards['percentage'],100*10/12)
+        self.assertNotAlmostEqual(cards['percentage'],(50+90)/2)
+
+    def test_unknown_policy_and_forged_reversal(self):
+        c=self.prepare()
+        cards={v['key']:v['value'] for v in self.menv['gt.fba.dashboard'].dashboard_data({'account_id':c.account_id.id})['cards']}
+        self.assertEqual(cards['unknown'],1)
+        self.assertEqual(c.deadline_status,'policy')
+        self.configure(c);self.complete(c);c.line_ids.write({'approved_qty':2});c.action_submit_for_review();c.action_approve_claim()
+        c._record_submission('SYNTHETIC-FORGED-REV-CASE',fields.Date.today(),'SYNTHETIC manual submission')
+        forged=self.recovery(c,kind='cash_reverse',ref='SYNTHETIC-FORGED-REV')
+        self.assert_blocked(ValidationError,forged.action_submit_for_verification)
