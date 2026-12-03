@@ -102,9 +102,10 @@
         await pause(400);
         await wait(()=>document.querySelector('.o_list_view,.o_pivot table,.o_graph_renderer canvas,.gt_fba_dashboard'),'menu '+xmlid);
     };
-    const recordId = () => {
+    const recordId = async model => {
+        await wait(()=>action.currentController?.props?.resModel===model,'record model '+model);
         const controller=action.currentController;
-        const id=controller?.props?.resId || controller?.getLocalState?.()?.resId || Number(location.pathname.match(/\/(\d+)$/)?.[1]);
+        const id=await wait(()=>controller?.props?.resId || controller?.getLocalState?.()?.resId || Number(location.pathname.match(/\/(\d+)$/)?.[1]),'saved record id');
         if(!id)throw new Error('Saved record id missing: '+location.pathname);
         return id;
     };
@@ -138,7 +139,7 @@
     await relation('country_id','United States');await input('marketplace_identifier','SYNTHETIC-US-UI');
     await relation('currency_id',f.currency);await relation('dispatch_type_id',f.dispatch_type);
     await relation('dispatch_location_id',f.destination);await check('recovery_allow_self_approval');await save();
-    const accountId=recordId();
+    const accountId=await recordId('gt.fba.account');
     step('Configure exact merchant SKU/FNSKU mapping');
     await open('gt.fba.sku.map');await relation('account_id',account);await relation('product_id',f.product);
     await input('merchant_sku',sku);await input('fnsku','CUSTOMER-FNSKU-001');await save();
@@ -148,7 +149,7 @@
     step('Create shipment and select an actually completed stock transfer');
     await open('gt.fba.shipment');await input('amazon_shipment_id',shipmentReference);
     await relation('account_id',account);await relation('warehouse_id',f.warehouse);
-    await input('dispatch_date','12/01/2026');await save();const shipmentId=recordId();
+    await input('dispatch_date','12/01/2026');await save();const shipmentId=await recordId('gt.fba.shipment');
     await tab('Dispatch Sources');let row=await addRow('source_ids');await relation('picking_id',f.picking,row);await save();
     await click('action_generate_lines');await tab('Shipment Lines');
     await click('action_review_cost');await wait(()=>document.querySelector('.modal'),'cost review dialog');
@@ -189,7 +190,7 @@
     await select('anchor_type','dispatch');await input('latest_offset',90);
     row=await addRow('requirement_ids');await input('name','SYNTHETIC required ownership document',row);
     await select('category','ownership',row);await save();await click('action_verify_policy');
-    await open('gt.fba.shipment',shipmentId);await click('action_prepare_claim');const claimId=recordId();
+    await open('gt.fba.shipment',shipmentId);await click('action_prepare_claim');const claimId=await recordId('gt.fba.claim');
     await relation('manager_id',f.manager);await save();
     await tab('Investigation Notes');await input('investigation_notes','SYNTHETIC customer investigated 10 dispatched / 6 received, four missing units at USD 5');await save();
     await tab('Eligibility and Deadline');await click('action_configure_deadline');

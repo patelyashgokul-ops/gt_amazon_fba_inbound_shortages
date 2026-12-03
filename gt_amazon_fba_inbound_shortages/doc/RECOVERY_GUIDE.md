@@ -41,6 +41,11 @@ authorization. Unresolved conflicts block inappropriate final closure.
 Fully recovered closure requires supported recovery of all effective submitted
 units and no material conflict. Administrative closure records a reason and
 retains unresolved units, frozen unit cost and recovery percentage.
+The controlled closure marks the internal claim Resolved and completes obsolete
+internal follow-ups. It does not change the manually recorded Amazon status.
+A verified reversal affecting a closed resolution returns it to internal review
+and Awaiting response while preserving the original submission and closure
+events. Use the original transaction's source reference to select reversal lines.
 
 Synthetic example: 30 submitted units at USD 230 frozen cost; 10 physical units
 at USD 65 plus 15 cash-reimbursed units at USD 117 cost equivalent yields 25

@@ -30,6 +30,10 @@ preserved. The test-only permission workaround has been removed.
 Customer form fixes expose explicit frozen SKU alias selection, retain its
 source row when saving, permit guarded inline claim/checklist edits, and show
 searchable shipment/SKU references in relational selections.
+Reversal selectors now restrict original lines to the selected original
+transaction. Controlled administrative/full recovery closure now sets the
+internal claim Resolved; subsequent verified reversals reopen internal review
+without changing the original submitted facts or manually recorded Amazon status.
 Database-backed compiled assets also exposed an upstream redirect
 problem, so database storage is not advertised as a workaround. Existing
 immutable evidence requires a separately qualified storage migration.
