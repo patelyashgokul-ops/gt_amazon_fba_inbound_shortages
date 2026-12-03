@@ -252,3 +252,21 @@ class AmazonApprovalWizard(models.TransientModel):
         c._put({'amazon_approved_quantities': quantities, 'amazon_approval_known': True})
         c._recovery_audit('amazon_approval_units', self.reason)
         return {'type': 'ir.actions.act_window_close'}
+
+class AllocationSkuSelection(models.TransientModel):
+    _inherit = 'gt.fba.resolution.wizard'
+    submitted_line_id = fields.Many2one('gt.fba.claim.line', string='Submitted SKU', check_company=True)
+
+    @api.onchange('submitted_line_id')
+    def _onchange_submitted_sku(self):
+        if self.submitted_line_id:
+            self.identity = self.submitted_line_id.identity
+
+    def action_execute(self):
+        self.ensure_one()
+        if self.submitted_line_id:
+            self.submitted_line_id.check_access('read')
+            if self.submitted_line_id.claim_id != self.claim_id or self.identity and self.identity != self.submitted_line_id.identity:
+                raise ValidationError(_('Select an exact submitted SKU belonging to this claim.'))
+            self.identity = self.submitted_line_id.identity
+        return super().action_execute()

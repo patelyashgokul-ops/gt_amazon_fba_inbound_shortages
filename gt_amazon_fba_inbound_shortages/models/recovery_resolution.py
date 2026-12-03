@@ -464,3 +464,28 @@ class RecoveryNewCompany(models.Model):
             self.env['ir.sequence'].sudo().create({'name': 'FBA Recovery - %s' % company.name,
                 'code': 'gt.fba.recovery', 'company_id': company.id, 'prefix': 'FBA-RCV-', 'padding': 5})
         return companies
+
+
+class SubmittedSkuSelection(models.Model):
+    _inherit = 'gt.fba.recovery.line'
+    claim_line_id = fields.Many2one('gt.fba.claim.line', string='Submitted SKU', check_company=True, ondelete='restrict')
+
+    @api.onchange('claim_line_id')
+    def _onchange_submitted_sku(self):
+        if self.claim_line_id:
+            self.identity = self.claim_line_id.identity
+
+    @api.constrains('claim_line_id', 'identity', 'recovery_id')
+    def _selected_sku_scope(self):
+        for line in self:
+            if line.claim_line_id and (line.claim_line_id.claim_id != line.claim_id or line.claim_line_id.identity != line.identity):
+                raise ValidationError(_('Selected SKU must match this exact claim and immutable identity.'))
+
+
+class ClaimSkuDisplay(models.Model):
+    _inherit = 'gt.fba.claim.line'
+
+    @api.depends('merchant_sku', 'fnsku', 'product_id')
+    def _compute_display_name(self):
+        for line in self:
+            line.display_name = '%s | %s | %s' % (line.merchant_sku, line.fnsku or 'No FNSKU', line.product_id.display_name)

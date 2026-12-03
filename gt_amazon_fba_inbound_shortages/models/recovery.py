@@ -262,9 +262,15 @@ class RecoveryLine(models.Model):
     def create(self, vals_list):
         operator(self.env)
         for vals in vals_list:
-            if set(vals) - {'recovery_id', 'company_id', 'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference', 'receipt_id', 'review_id'}:
+            if set(vals) - {'recovery_id', 'company_id', 'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference', 'receipt_id', 'review_id', 'claim_line_id'}:
                 raise AccessError(_('Allocation identity and analytical facts are controlled.'))
             whole(vals.get('quantity', 0), positive=False)
+            if vals.get('claim_line_id'):
+                submitted = self.env['gt.fba.claim.line'].browse(vals['claim_line_id'])
+                submitted.check_access('read')
+                if submitted.claim_id.id != self.env['gt.fba.recovery'].browse(vals['recovery_id']).claim_id.id or vals.get('identity') and vals['identity'] != submitted.identity:
+                    raise ValidationError(_('Select an exact submitted SKU from this claim.'))
+                vals['identity'] = submitted.identity
             r = self.env['gt.fba.recovery'].browse(vals['recovery_id'])
             r._lock()
             if r.state != 'draft':
@@ -278,7 +284,7 @@ class RecoveryLine(models.Model):
         if 'quantity' in vals:
             whole(vals['quantity'], positive=False)
         self.recovery_id._lock()
-        if any(r.state != 'draft' for r in self.recovery_id) or set(vals) - {'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference', 'receipt_id', 'review_id'}:
+        if any(r.state != 'draft' for r in self.recovery_id) or set(vals) - {'identity', 'quantity', 'cash_amount', 'original_line_id', 'explanation', 'source_line_reference', 'receipt_id', 'review_id', 'claim_line_id'}:
             raise AccessError(_('Posted or reviewed allocations are immutable.'))
         return super().write(vals)
 

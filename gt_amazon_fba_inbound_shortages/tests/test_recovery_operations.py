@@ -255,3 +255,14 @@ class TestRecoveryOperations(FbaCase):
         second._record_submission('SYNTHETIC-SECOND-CASE', fields.Date.today(), 'SYNTHETIC second submission')
         self.assert_blocked(IntegrityError, lambda: self.recovery(second))
         self.assertEqual((c.actual_net_cash, second.actual_net_cash), (4, 0))
+    def test_submitted_sku_selection(self):
+        c = self.submitted()
+        r = self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash', 'amount':4,
+            'external_reference':'SYNTHETIC-SKU-SELECTOR','source':'SYNTHETIC exact identity source',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)],
+            'line_ids':[Command.create({'claim_line_id':c.line_ids.id,'quantity':1,'cash_amount':4,
+                'explanation':'SYNTHETIC selected submitted SKU','source_line_reference':'SYNTHETIC-LINE-1'})]})
+        self.assertEqual(r.line_ids.identity,c.line_ids.identity)
+        self.assertEqual(r.line_ids.unit_cost,5)
+        self.post(r)
+        self.assertEqual(c.total_recovered_units,1)
