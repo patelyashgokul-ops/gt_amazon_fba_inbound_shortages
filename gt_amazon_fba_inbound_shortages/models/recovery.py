@@ -224,7 +224,7 @@ class Recovery(models.Model):
 
         self._lock()
 
-        if any(r.state != 'draft' for r in self) or set(vals) - {'source', 'notes', 'recovery_date', 'external_reference', 'currency_id', 'amount', 'evidence_ids', 'line_ids', 'reversal_reason', 'external_transaction_date', 'amazon_reason', 'allocation_basis'}:
+        if any(r.state != 'draft' for r in self) or set(vals) - {'source', 'notes', 'recovery_date', 'external_reference', 'currency_id', 'amount', 'evidence_ids', 'line_ids', 'reversal_reason', 'external_transaction_date', 'amazon_reason', 'allocation_basis', 'recovery_type', 'reversal_of_id'}:
 
             raise AccessError(_('Only draft preparation facts may be edited.'))
 
@@ -260,10 +260,14 @@ class Recovery(models.Model):
 
             raise ValidationError(_('Invalid submitted baseline or company.'))
 
+        if self.company_currency_id != self.company_id.currency_id or self.company_currency_id != c.currency_id:
+            raise ValidationError(_('Company currency changed; review the historical valuation before posting.'))
         if not self.source or not self.evidence_ids or any(e.claim_id != c or e.status != 'verified' for e in self.evidence_ids):
 
             raise ValidationError(_('Verified evidence for this exact claim is required.'))
 
+        for evidence in self.evidence_ids:
+            evidence._verify_integrity()
         if not math.isfinite(self.amount) or self.amount < 0 or self.currency_id.compare_amounts(self.allocated_cash, self.amount) > 0:
 
             raise ValidationError(_('Cash allocations exceed the nonnegative verified transaction amount.'))

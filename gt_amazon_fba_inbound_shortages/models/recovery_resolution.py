@@ -502,13 +502,14 @@ class ResolutionWizard(models.TransientModel):
 
             r = self.review_id
 
-            if r.claim_id != c or r.state != 'open' or not self.evidence_ids:
+            if r.claim_id != c or r.state not in ('open','authorized','dismissed') or not self.evidence_ids:
 
                 raise ValidationError(_('An open exact-claim review and verified evidence are required.'))
 
             r._update({'state': 'authorized' if self.allocation_authorized and r.kind != 'correction' else 'dismissed',
 
-                'reason': self.reason, 'evidence_ids': [Command.set(self.evidence_ids.ids)], 'reviewed_by': self.env.uid, 'reviewed_at': fields.Datetime.now()})
+                'reason': self.reason, 'evidence_ids': [Command.set(self.evidence_ids.ids)], 'reviewed_by': self.env.uid, 'reviewed_at': fields.Datetime.now(),
+                'allocation_fingerprint': c._receipt_fingerprint(r.identity)})
 
             c._close_recovery_activity('recovery-review-%s' % r.id)
 
@@ -516,7 +517,7 @@ class ResolutionWizard(models.TransientModel):
 
                 c._close_recovery_activity('money-reversal-%s' % r.recovery_id.id)
 
-            c._recovery_audit('conflict_resolved', self.reason)
+            c._recovery_audit('conflict_resolved', '%s | source review %s / %s' % (self.reason,r.id,r.identity))
 
         else:
 
@@ -600,12 +601,13 @@ class RecoveryExtended(models.Model):
 
                         raise ValidationError(_('Receipt recovery requires an authorized exact-source review.'))
 
-                    used = sum(a.quantity * (-1 if t.recovery_type == 'inventory_reverse' else 1) for t in c.recovery_ids.filtered(lambda t: t.state in ('posted', 'fully_reversed')) for a in t.line_ids if a.review_id == r or a.original_line_id.review_id == r)
-
-                    if used + l.quantity > r.candidate_units:
-
-                        raise ValidationError(_('This receipt change has already been allocated or exceeds its candidate units.'))
-
+                    if r.allocation_fingerprint != c._receipt_fingerprint(l.identity):
+                        raise UserError(_('Recovery allocations or receiving observations changed after source authorization. Re-review the receipt source before posting.'))
+                    if l.quantity > c._receipt_pool(l.identity, r.observed_received):
+                        raise ValidationError(_('This cumulative receipt increase is already allocated or no longer supports the proposed units.'))
+                    l.receipt_id._source()
+                    for evidence in r.evidence_ids:
+                        evidence._verify_integrity()
         if self.recovery_type in ('found', 'replacement', 'cash'):
 
             existing = c._recovery_by_identity()
@@ -1110,3 +1112,32 @@ class RecoveryPreparationDisplay(models.Model):
             self.company_id = self.claim_id.company_id
             self.company_currency_id = self.claim_id.currency_id
             self.currency_id = self.claim_id.currency_id
+
+
+class ReceiptAllocationCapacity(models.Model):
+    _inherit = 'gt.fba.claim'
+
+    def _receipt_fingerprint(self, identity):
+        from .claim_tools import canonical, digest
+        self.ensure_one()
+        current = self.shipment_id.current_reconciliation_id.line_ids.filtered(lambda l: l.canonical_identity == identity)[:1]
+        facts = [(r.id,r.recovery_type,l.id,l.quantity,l.cash_amount,l.original_line_id.id)
+            for r in self.recovery_ids.filtered(lambda r: r.state in ('posted','fully_reversed'))
+            for l in r.line_ids if l.identity == identity]
+        allocations = [(a.id,a.quantity,a.cash_amount,a.original_id.id) for a in self.cash_allocation_ids if a.identity == identity]
+        return digest(canonical({'posted': sorted(facts), 'cash_allocations': sorted(allocations),
+            'current_known': bool(current and current.received_known),
+            'current_received': current.received_qty if current and current.received_known else None}).encode())
+
+    def _receipt_pool(self, identity, observed_received):
+        self.ensure_one()
+        baseline = next((s for s in (self.submitted_revision_id.snapshot or {}).get('lines',[]) if s['identity'] == identity), None)
+        if not baseline:
+            return 0
+        current = self.shipment_id.current_reconciliation_id.line_ids.filtered(lambda l: l.canonical_identity == identity)[:1]
+        supported_received = min(observed_received,current.received_qty) if current and current.received_known else observed_received
+        ceiling = min(baseline['approved_qty'], supported_received - baseline['received_qty'])
+        attributed = sum(l.quantity * (-1 if r.recovery_type == 'inventory_reverse' else 1)
+            for r in self.recovery_ids.filtered(lambda r: r.state in ('posted','fully_reversed') and r.recovery_type in ('found','inventory_reverse'))
+            for l in r.line_ids if l.identity == identity and (l.receipt_id or l.original_line_id.receipt_id))
+        return ceiling - attributed
