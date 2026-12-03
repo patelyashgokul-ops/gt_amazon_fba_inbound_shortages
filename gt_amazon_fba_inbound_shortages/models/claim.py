@@ -119,11 +119,21 @@ class Claim(models.Model):
     def write(self, vals):
         operator(self.env)
         self._lock()
-        if set(vals) - {'user_id', 'manager_id', 'investigation_notes', 'notes', 'approval_notes'}:
+        if set(vals) - {'user_id', 'manager_id', 'investigation_notes', 'notes', 'approval_notes', 'line_ids', 'checklist_ids'}:
             raise AccessError(_('Use the controlled claim workflow for protected facts.'))
-        if any(c.state not in ('draft', 'investigating', 'evidence_pending', 'rejected') for c in self) and set(vals) - {'notes'}:
+        supplemental_checklist = set(vals) <= {'notes', 'checklist_ids'} and all(c.state == 'additional' for c in self)
+        if not supplemental_checklist and any(c.state not in ('draft', 'investigating', 'evidence_pending', 'rejected') for c in self) and set(vals) - {'notes'}:
             raise UserError(_('Return the unsubmitted claim for correction before editing its preparation.'))
-        return super().write(vals)
+        for field in ('line_ids', 'checklist_ids'):
+            for command in vals.get(field, []):
+                if (not isinstance(command, (list, tuple)) or len(command) != 3
+                        or command[0] != Command.UPDATE or not isinstance(command[2], dict)
+                        or any(command[1] not in claim[field].ids for claim in self)):
+                    raise AccessError(_('Only existing rows belonging to this claim may be edited. Use the controlled workflow to create or replace claim history.'))
+        # Native inline edits still pass through each child's field, role,
+        # evidence-scope and immutable-history guards. No linking/reparenting.
+        with self.env.cr.savepoint():
+            return super().write(vals)
 
     def unlink(self):
         raise AccessError(_('Claim investigations and their history must be retained.'))
