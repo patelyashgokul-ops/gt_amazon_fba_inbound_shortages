@@ -14,7 +14,7 @@ from odoo.tools.binary import BinaryBytes
 
 @tagged('post_install', '-at_install', 'fba_storage')
 class TestProductionFilestore(TransactionCase):
-    def run_cleanup(self, *, referenced=False, interrupted=False, duplicate=False):
+    def run_cleanup(self, *, referenced=False, interrupted=False, duplicate=False, orphan=False):
         with self.registry._db.cursor() as cr:
             env = api.Environment(cr, 1, {})
             raw = ('SYNTHETIC Windows storage qualification ' + uuid4().hex).encode()
@@ -31,6 +31,8 @@ class TestProductionFilestore(TransactionCase):
                 attachment.unlink(); cr.commit()
             if interrupted:
                 os.replace(original, pending); os.replace(marker, pending_marker)
+                if orphan:
+                    pending_marker.unlink()
                 if duplicate:
                     original.write_bytes(raw); original.chmod(stat.S_IREAD)
             env['ir.attachment']._gc_file_store_unsafe(0)
@@ -60,6 +62,12 @@ class TestProductionFilestore(TransactionCase):
 
     def test_interrupted_duplicate_keeps_live_original(self):
         self.run_cleanup(interrupted=True, referenced=True, duplicate=True)
+
+    def test_unmarked_orphan_referenced_bytes_recovered(self):
+        self.run_cleanup(interrupted=True, referenced=True, orphan=True)
+
+    def test_unmarked_orphan_unreferenced_cleanup(self):
+        self.run_cleanup(interrupted=True, orphan=True)
 
     def test_readonly_abandoned_upload_cleanup(self):
         with self.registry._db.cursor() as cr:

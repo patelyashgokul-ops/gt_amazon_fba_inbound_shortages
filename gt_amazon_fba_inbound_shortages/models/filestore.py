@@ -42,6 +42,28 @@ class AttachmentFilestore(models.Model):
                 return hashlib.file_digest(stream, 'sha1').hexdigest()
 
         try:
+            # Older failed Windows unlink attempts can leave a data file after
+            # the core has already removed its checklist marker. Recover it to
+            # the regular reference-checked collector, never delete it blindly.
+            for pending in root.glob('*/*.__gc'):
+                name=pending.name.removesuffix('.__gc')
+                if not re.fullmatch(r'[0-9a-f]{40}',name) or pending.parent.name != name[:2] or not contained(pending):
+                    continue
+                marker=checklist/name[:2]/name
+                if marker.exists() or marker.with_name(name+'.__gc').exists():
+                    continue
+                original=pending.with_name(name)
+                if checksum(pending) != name or original.exists() and checksum(original) != name:
+                    raise OSError('Conflicting interrupted attachment cleanup; bytes retained')
+                writable(pending);writable(original)
+                if original.exists():
+                    pending.unlink()
+                else:
+                    os.replace(pending,original)
+                    if pending in restore:
+                        restore[original]=restore.pop(pending)
+                marker.parent.mkdir(parents=True,exist_ok=True)
+                marker.touch()
             if checklist.is_dir():
                 for marker in checklist.glob('*/*'):
                     if not contained(marker) or not marker.is_file():
