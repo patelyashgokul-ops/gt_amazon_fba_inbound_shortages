@@ -272,6 +272,8 @@ class TestRelease(TestRecoveryDemo, HttpCase):
                 const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
                 const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,200));
             }throw new Error('Timezone wizard did not render');};
+            const field=await wait(()=>document.querySelector('.o_field_widget[name="manual_asof"]'));
+            const trigger=field.querySelector('button');if(trigger){trigger.focus();trigger.click();}
             const input=await wait(()=>document.querySelector('.o_field_widget[name="manual_asof"] input'));
             const before=input.value;
             if(!/(17:30|5:30)/.test(before))throw new Error('Expected Kolkata display for 12:00 UTC, got '+before);
