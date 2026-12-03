@@ -168,5 +168,40 @@ class TestRecoveryUI(FbaCase, HttpCase):
         self.assertEqual(c.actual_net_cash,0)
 
 
+    def test_auditor_reporting_and_dashboard_drilldown(self):
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        self.profile=self.menv['gt.fba.import.profile'].create({'name':'SYNTHETIC report browser','company_id':self.company.id})
+        c=self.submitted();r=self.recovery(c)
+        r.action_submit_for_verification();r.action_verify_recovery();r.action_post_recovery()
+        for mode,selector in [('pivot','.o_pivot table'),('graph','.o_graph_renderer canvas')]:
+            view=self.env.ref('gt_amazon_fba_inbound_shortages.recovery_'+mode)
+            action=self.env['ir.actions.act_window'].create({'name':'SYNTHETIC actual recovery '+mode,
+                'res_model':'gt.fba.recovery','view_mode':mode,'view_id':view.id,'domain':str([('claim_id','=',c.id)])})
+            code="""(async()=>{for(let i=0;i<240;i++){
+              const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+              if(document.querySelector(%s)){console.log('test successful');return;}
+              await new Promise(r=>setTimeout(r,250));
+            }throw new Error('Native recovery report did not render: '+document.body.innerText.slice(-2000));})();""" % repr(selector)
+            method=ChromeBrowser._wait_code_ok
+            def capture(browser,*args,**kwargs):
+                result=method(browser,*args,**kwargs)
+                browser.take_screenshot(prefix='phase5_report_'+mode+'_').result(timeout=10)
+                return result
+            with patch.object(ChromeBrowser,'_wait_code_ok',capture):
+                self.browser_js('/odoo/action-%s'%action.id,code,login=self.auditor.login,timeout=130)
+        action=self.env.ref('gt_amazon_fba_inbound_shortages.action_dashboard')
+        self.browser_js('/odoo/action-%s'%action.id,r"""(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<240;i++){
+            const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+            if(fn())return;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Dashboard drill-down timeout');};
+          await wait(()=>document.querySelectorAll('.gt_card').length>20);
+          const card=Array.from(document.querySelectorAll('.gt_card')).find(e=>e.textContent.includes('Net recovered units'));
+          card.click();await wait(()=>document.querySelector('.o_list_view'));
+          if(document.querySelector('.o_list_button_add'))throw new Error('Auditor has a business creation button');
+          console.log('test successful');
+        })();""",login=self.auditor.login,timeout=130)
+
+
 for _helper in ('batch','row','status','review','prepare','policy','configure','evidence','complete','approved','submitted','recovery'):
     setattr(TestRecoveryUI, _helper, getattr(TestRecoveryOperations, _helper))
