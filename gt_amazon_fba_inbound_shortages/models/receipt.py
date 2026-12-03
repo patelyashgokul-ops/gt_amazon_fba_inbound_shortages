@@ -117,7 +117,7 @@ class ImportBatch(models.Model):
     file_size = fields.Integer(readonly=True)
     raw_checksum = fields.Char(readonly=True, index=True)
     payload_fingerprint = fields.Char(readonly=True, index=True)
-    manual_asof = fields.Datetime(help='Verified report as-of time, UTC. Never the upload timestamp.')
+    manual_asof = fields.Datetime(help='Verified source observation time. Forms display and accept your Odoo user timezone; stored values are UTC. Never the upload timestamp.')
     manual_provenance = fields.Char(help='Where the report timestamp was verified, e.g. Seller Central export screen.')
     manual_date_user_id = fields.Many2one('res.users', readonly=True)
     report_asof = fields.Datetime(string='Report as-of timestamp', readonly=True, index=True)

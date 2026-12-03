@@ -9,6 +9,8 @@ reconciliation/investigation, policy-scoped internal claims/evidence approval,
 PDF/ZIP exports, manual external cases, physical/cash recovery, reversals,
 resolution, dashboard and native analysis views. Customer guides and final
 release verification have been added. Unused production imports were removed.
+Manual receipt timestamp labels/help now explain Odoo user-timezone input and
+UTC storage instead of incorrectly labeling the localized form input as UTC.
 An uninstall hook removes dynamically created company recovery sequences that
 standard XML cleanup did not own. Used demo products are detached from module
 ownership during uninstall to preserve standard stock history on repeated

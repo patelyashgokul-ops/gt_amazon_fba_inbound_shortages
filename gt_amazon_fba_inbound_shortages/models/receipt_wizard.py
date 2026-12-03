@@ -19,7 +19,8 @@ class ImportWizard(models.TransientModel):
     profile_id = fields.Many2one('gt.fba.import.profile', required=True, check_company=True)
     upload = fields.Binary(required=True, attachment=False)
     filename = fields.Char(required=True)
-    manual_asof = fields.Datetime(string='Verified report as-of time (UTC)')
+    manual_asof = fields.Datetime(string='Verified report as-of time',
+        help='Enter the verified source observation time in your Odoo user timezone. Odoo stores it in UTC. Prefer a report timestamp with an explicit timezone; never use the upload time.')
     manual_provenance = fields.Char(string='Timestamp verification source')
     coverage = fields.Selection([('full', 'Full Shipment Snapshot'), ('partial', 'Partial Shipment Snapshot')], required=True, default='full')
     manual_mapping = fields.Json(help='Optional canonical-key to source-header mapping. See template documentation.')

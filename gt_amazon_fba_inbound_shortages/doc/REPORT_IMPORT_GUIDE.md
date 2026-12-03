@@ -51,6 +51,11 @@ Use strict ISO 8601 with timezone, or a documented format and IANA source
 timezone. As-of time means the source observation time, not upload time.
 Do not mix incompatible timestamps or shipment IDs.
 
+Manual as-of inputs in Odoo forms use your Odoo user's timezone and are stored
+in UTC. Convert the source observation into your user timezone before entering
+it manually. A timestamp column with an explicit offset avoids this manual
+conversion. Backend integrations use Odoo's UTC datetime convention.
+
 ## Coverage and corrections
 
 A missing row means unknown receipt coverage, even in a purported full report.
