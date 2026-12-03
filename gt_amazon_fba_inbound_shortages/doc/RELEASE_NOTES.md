@@ -24,9 +24,13 @@ Only generic normalized CSV/TSV receipt compatibility is claimed. The separate
 QA release report records actual final test results and artifact checksums;
 previous phase handovers alone do not establish final publication readiness.
 
-Windows tests use standard file storage with test-only permission cleanup before
-the unchanged core collector. Default production Windows cleanup remains
-unqualified. Database-backed compiled assets also exposed an upstream redirect
+Windows file storage now has an addon inheritance extension for read-only
+cleanup and interrupted/orphaned GC files, with referenced bytes and permissions
+preserved. The test-only permission workaround has been removed.
+Customer form fixes expose explicit frozen SKU alias selection, retain its
+source row when saving, permit guarded inline claim/checklist edits, and show
+searchable shipment/SKU references in relational selections.
+Database-backed compiled assets also exposed an upstream redirect
 problem, so database storage is not advertised as a workaround. Existing
 immutable evidence requires a separately qualified storage migration.
 

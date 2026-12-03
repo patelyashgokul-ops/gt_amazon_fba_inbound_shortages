@@ -64,7 +64,12 @@ on unreported identities. Full coverage requires every dispatched identity to
 be represented explicitly. Reconciliation compares identities separately.
 
 Preview and validate before applying. Resolve unknown SKU identities through
-authorized mappings and revalidate. Conflicting SKU/FNSKU and duplicate
+SKU Exceptions → Propose Identity. Select the verified product and document
+the reason. For a genuine alias of a dispatched identity, explicitly select
+the frozen alias target from this shipment; a matching product alone is not
+proof that two FNSKUs are the same inventory. A manager uses Approve Identity,
+then returns to the source import and applies the validated snapshot.
+Conflicting SKU/FNSKU and duplicate
 cumulative rows require source correction; do not arbitrarily add them.
 Duplicate bytes/snapshots cannot produce duplicate receipts. New versions
 replace effective observations; history is retained. Older or decreasing
