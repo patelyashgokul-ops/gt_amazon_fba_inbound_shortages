@@ -10,7 +10,9 @@ exact-version investigation reviews. Phase 4 prepares consolidated shipment
 claims, verifies policy-scoped evidence, freezes internal approvals, generates
 PDF/ZIP packages and manually records external cases. See PHASE2.rst,
 PHASE3.rst and PHASE4.rst for their contracts and verification evidence.
-Financial and physical recovery allocation remains reserved for Phase 5.
+Phase 5 records verified physical and cash recoveries, controlled reversals,
+receipt-source conflicts, resolution decisions and an authorized operational
+dashboard. See PHASE5.rst for recovery rules, reports and deployment limits.
 
 Claim preparation
 -----------------
@@ -39,7 +41,8 @@ Seller-account deployment limits can reduce the initial 20 MB evidence upload,
 and retained indefinitely in this phase. The daily cron provides internal
 reminders and explicit deadline-verification activities; review its enabled
 status and responsible users in the deployment. No automatic Amazon submission,
-inventory adjustment or accounting/recovery transaction is performed.
+inventory adjustment or accounting transaction is performed. Recovery posting
+records only the module's analytical ledger.
 
 Setup
 -----
