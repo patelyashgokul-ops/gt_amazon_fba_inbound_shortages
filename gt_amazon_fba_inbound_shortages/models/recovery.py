@@ -1,6 +1,6 @@
-"""Internal analytical recovery ledger. Never creates stock or accounting entries."""
+﻿"""Internal analytical recovery ledger. Never creates stock or accounting entries."""
 import math
-from odoo import api, fields, models, _
+from odoo import api, fields, models, Command, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from .common import manager, whole
 from .receipt import operator, clean_defaults
@@ -335,3 +335,4 @@ class RecoveryClaim(models.Model):
                 'inventory_cost': sum(r['inventory'] * r['cost'] for r in rows),
                 'cash_unit_cost': sum(r['cash'] * r['cost'] for r in rows),
                 'net_cash': sum(r.company_amount * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash'))}
+

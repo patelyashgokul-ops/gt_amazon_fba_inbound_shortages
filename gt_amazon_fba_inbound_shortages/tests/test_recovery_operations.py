@@ -94,7 +94,7 @@ class TestRecoveryOperations(FbaCase):
         self.assertEqual(self.menv[action['res_model']].search_count(action['domain']), cards['shipments']['value'])
         self.assert_blocked(ValidationError, lambda: service.dashboard_data({'date_from': '2026-12-02', 'date_to': '2026-01-01'}))
         self.assert_blocked(ValidationError, lambda: service.dashboard_data({'domain': []}))
-        self.assert_blocked(AccessError, lambda: service.dashboard_data({'company_id': self.other.id}))
+        self.assert_blocked(AccessError, lambda: service.with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).dashboard_data({'company_id': self.other.id}))
         empty = service.dashboard_data({'date_from': '2000-01-01', 'date_to': '2000-01-02'})
         self.assertTrue(all(card['value'] == 0 for card in empty['cards']))
 
