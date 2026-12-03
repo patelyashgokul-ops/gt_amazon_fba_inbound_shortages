@@ -9,6 +9,7 @@ from .common import FbaCase
 @tagged('post_install', '-at_install', 'fba_phase5_ui')
 class TestRecoveryUI(FbaCase, HttpCase):
     def dashboard(self, user, narrow=False):
+        self.shipment(amazon_shipment_id='SYNTHETIC-DASHBOARD-UI-'+user.login)
         action = self.env.ref('gt_amazon_fba_inbound_shortages.action_dashboard')
         code = r'''(async()=>{
           const wait=async(fn)=>{for(let i=0;i<240;i++){
@@ -22,6 +23,7 @@ class TestRecoveryUI(FbaCase, HttpCase):
           if(document.querySelectorAll('.gt_charts article').length!==5)throw new Error('Missing five live charts');
           // Delay one genuinely unauthorized response, then issue a newer reset.
           // The old response must not replace the newer successful dashboard.
+          const baselineMetrics=Array.from(document.querySelectorAll('.gt_card strong')).map(e=>e.textContent).join('|');
           const originalSend=XMLHttpRequest.prototype.send;
           XMLHttpRequest.prototype.send=function(body){
             if(typeof body==='string' && body.includes('SYNTHETIC-STALE')){
@@ -34,6 +36,7 @@ class TestRecoveryUI(FbaCase, HttpCase):
           XMLHttpRequest.prototype.send=originalSend;
           await wait(()=>!document.querySelector('.gt_fba_dashboard [role="status"]'));
           if(document.querySelector('.gt_fba_dashboard .alert-danger'))throw new Error('Stale response overwrote the dashboard');
+          if(Array.from(document.querySelectorAll('.gt_card strong')).map(e=>e.textContent).join('|')!==baselineMetrics)throw new Error('Old filter response replaced newer metric values');
 
           if(document.querySelector('.gt_fba_dashboard').scrollWidth>document.querySelector('.gt_fba_dashboard').clientWidth+5)throw new Error('Dashboard overflows viewport');
           console.log('test successful');
