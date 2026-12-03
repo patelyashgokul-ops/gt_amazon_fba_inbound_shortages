@@ -1,0 +1,107 @@
+"""Final release observations: real HTTP downloads and exact financial example.
+
+All source documents, policy offsets and commercial transactions are synthetic.
+No Amazon-native report compatibility or policy approval is inferred.
+"""
+import hashlib
+import io
+import json
+from pathlib import Path, PurePosixPath
+import zipfile
+
+from odoo import Command, fields
+from odoo.tests import tagged
+from odoo.tests.common import HttpCase
+from .test_recovery_demo import TestRecoveryDemo
+from .test_claims import TestClaims
+
+
+@tagged('post_install', '-at_install', 'fba_phase6')
+class TestRelease(TestRecoveryDemo, HttpCase):
+    def _save(self, folder, name, raw):
+        destination = Path(__file__).resolve().parents[1] / '.test/phase_06' / folder
+        destination.mkdir(parents=True, exist_ok=True)
+        (destination / name).write_bytes(raw)
+
+    def test_release_downloaded_package_and_financial_example(self):
+        c, cash = self.combined()
+        r = c.reconciliation_id
+        observed = {'synthetic': True, 'dispatch': r.dispatched_units,
+                    'received': r.received_units, 'shortage': r.shortage_units,
+                    'exposure': r.known_exposure, 'coverage': r.dispatch_unit_coverage_pct,
+                    'matched': r.matched_dispatch_pct}
+        self.assertEqual(tuple(observed[k] for k in ('dispatch','received','shortage','exposure','coverage','matched')),
+                         (500,470,30,230,100,94))
+        observed['recovery_before_reversal'] = c.read(['effective_submitted_units','inventory_found_units','inventory_replacement_units',
+            'cash_reimbursed_units','total_recovered_units','actual_net_cash','unresolved_units',
+            'unresolved_cost','unit_recovery_percentage','cash_variance'])[0]
+        self.assertAlmostEqual(c.unit_recovery_percentage, 100*25/30)
+        source = cash.line_ids.filtered(lambda l:l.merchant_sku == 'SKU-002')
+        reverse = self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash_reverse',
+            'currency_id':c.currency_id.id,'amount':16,'reversal_of_id':cash.id,
+            'external_reference':'SYNTHETIC-P06-REVERSAL','reversal_reason':'SYNTHETIC two-unit reversal',
+            'source':'SYNTHETIC independent unit and cash evidence','evidence_ids':[Command.set(c.evidence_ids.ids)],
+            'line_ids':[Command.create({'identity':source.identity,'quantity':2,'cash_amount':16,
+                'original_line_id':source.id,'explanation':'SYNTHETIC verified units and money',
+                'source_line_reference':'SYNTHETIC-P06-REVERSAL-002'})]})
+        reverse.action_submit_for_verification(); reverse.action_verify_recovery(); reverse.action_post_recovery()
+        self.assertEqual((c.inventory_found_units+c.inventory_replacement_units,c.cash_reimbursed_units,c.total_recovered_units,
+                          c.actual_net_cash,c.unresolved_units,c.unresolved_cost),(10,13,23,94,7,64))
+        self.assertAlmostEqual(c.unit_recovery_percentage,100*23/30)
+        observed['recovery_after_reversal'] = c.read(['inventory_found_units','inventory_replacement_units','cash_reimbursed_units',
+            'total_recovered_units','actual_net_cash','unresolved_units','unresolved_cost','unit_recovery_percentage'])[0]
+        dashboard = self.menv['gt.fba.dashboard'].dashboard_data({'account_id':c.account_id.id})
+        cards = {row['key']:row['value'] for row in dashboard['cards']}
+        self.assertEqual((cards['total_recovered_units'],cards['unresolved_units'],cards['unresolved_cost'],cards['ledger_net_cash']), (23,7,64,94))
+        observed['dashboard'] = cards
+        self.authenticate(self.manager.login,self.manager.login)
+        exports = []
+        for export in c.export_ids.filtered(lambda e:e.status == 'success'):
+            response = self.url_open(export.action_download()['url'])
+            self.assertEqual(response.status_code,200)
+            raw = response.content
+            self.assertEqual(raw,bytes(export.attachment_id.raw))
+            self.assertEqual(hashlib.sha256(raw).hexdigest(),export.checksum)
+            self._save('exports' if export.export_type == 'zip' else 'reports',export.filename,raw)
+            exports.append({'filename':export.filename,'sha256':export.checksum,'bytes':len(raw),
+                            'revision':export.revision_id.number,'downloaded_http':True})
+            if export.export_type == 'zip':
+                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                    self.assertIsNone(z.testzip())
+                    names = z.namelist(); self.assertEqual(len(names),len(set(names)))
+                    for name in names:
+                        self.assertFalse(PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts or '\\' in name)
+                    prefix = c.name + '/'
+                    for line in z.read(prefix+'09_SHA256SUMS.txt').decode().splitlines():
+                        sha,path = line.split('  ',1)
+                        self.assertEqual(hashlib.sha256(z.read(prefix+path)).hexdigest(),sha)
+                    manifest = json.loads(z.read(prefix+'08_Evidence_Manifest.json'))
+                    for item in manifest['evidence']:
+                        original = self.menv['gt.fba.evidence'].browse(item['id'])
+                        self.assertEqual(z.read(item['archive_path']),bytes(original.attachment_id.raw))
+        observed['downloads'] = exports
+        self._save('regression','commercial_example.json',json.dumps(observed,indent=2,default=str).encode())
+
+    def test_release_pdf_long_evidence_and_historical(self):
+        c = self.prepare(); self.configure(c); self.complete(c)
+        for i in range(20):
+            self.evidence(c,'additional',filename='SYNTHETIC-%02d.txt'%i,
+                title='SYNTHETIC supporting document %02d with long descriptive reference for page layout verification'%i,
+                issuer='SYNTHETIC QA issuer').action_verify_evidence()
+        for line in c.line_ids: line.write({'approved_qty':line.proposed_qty})
+        c.action_submit_for_review(); c.action_approve_claim()
+        self._save('reports','multi_sku_long_evidence.pdf',c._pdf(c.revision_id))
+        c.action_export_claim_package()
+        c._record_submission('SYNTHETIC-P06-PDF',fields.Date.today(),'SYNTHETIC manual case submission')
+        self._save('reports','historical_submitted.pdf',c._pdf(c.submitted_revision_id))
+
+    def test_release_single_sku_and_draft_pdf(self):
+        self.s,self.dispatch,self.carton,self.content = self.ready()
+        self.s.action_freeze_dispatch()
+        c = TestClaims.prepare(self)
+        raw,kind = self.menv['ir.actions.report'].with_context(force_report_rendering=True)._render_qweb_pdf(
+            'gt_amazon_fba_inbound_shortages.report_claim_draft',res_ids=c.ids)
+        self.assertEqual(kind,'pdf'); self._save('reports','draft_single_sku.pdf',raw)
+        self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2})
+        c.action_submit_for_review(); c.action_approve_claim()
+        self._save('reports','single_sku.pdf',c._pdf(c.revision_id))

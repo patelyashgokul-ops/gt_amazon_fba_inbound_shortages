@@ -17,3 +17,4 @@ from . import test_recovery_operations
 from . import test_recovery_demo
 from . import test_recovery_ui
 from . import test_recovery_performance
+from . import test_release
