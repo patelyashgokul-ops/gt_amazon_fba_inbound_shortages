@@ -217,7 +217,9 @@
     await save();await click('action_verify_evidence');evidenceName=widget('name').innerText.trim();
     await open('gt.fba.claim',claimId);await tab('Evidence Checklist');
     row=await wait(()=>all('.o_data_row',widget('checklist_ids')).find(e=>e.textContent.includes('SYNTHETIC customer additional source')),'additional checklist row');
-    await editCell(row,'evidence_ids',evidenceName,'relation');await save();await click('action_verify_requirement');
+    await editCell(row,'evidence_ids',evidenceName,'relation');await save();
+    row=await wait(()=>all('.o_data_row',widget('checklist_ids')).find(e=>e.textContent.includes('SYNTHETIC customer additional source')),'saved additional checklist row');
+    await click('action_verify_requirement',row);
     await click('action_approve_supplement');await click('action_export_claim_package');
     await open('gt.fba.claim',claimId);await click('action_record_supplement');
     await input('external_reference','SYNTHETIC-SUPPLEMENT-UI-001');await input('reason','SYNTHETIC manually recorded supplemental source provision');await click('action_execute');
