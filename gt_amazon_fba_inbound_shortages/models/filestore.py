@@ -37,6 +37,10 @@ class AttachmentFilestore(models.Model):
             except FileNotFoundError:
                 pass
 
+        def checksum(path):
+            with path.open('rb') as stream:
+                return hashlib.file_digest(stream, 'sha1').hexdigest()
+
         try:
             if checklist.is_dir():
                 for marker in checklist.glob('*/*'):
@@ -55,7 +59,7 @@ class AttachmentFilestore(models.Model):
                         # sees a suffixed name it cannot pass to _full_path().
                         if pending.exists():
                             if original.exists():
-                                if hashlib.sha1(original.read_bytes()).hexdigest() != name or hashlib.sha1(pending.read_bytes()).hexdigest() != name:
+                                if checksum(original) != name or checksum(pending) != name:
                                     raise OSError('Conflicting interrupted attachment cleanup; bytes retained')
                                 pending.unlink()
                             else:
