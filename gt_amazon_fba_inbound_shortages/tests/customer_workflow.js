@@ -157,6 +157,7 @@
     row=await addRow('requirement_ids');await input('name','SYNTHETIC required ownership document',row);
     await select('category','ownership',row);await save();await click('action_verify_policy');
     await open('gt.fba.shipment',shipmentId);await click('action_prepare_claim');const claimId=recordId();
+    await relation('manager_id',f.manager);await save();
     await tab('Investigation Notes');await input('investigation_notes','SYNTHETIC customer investigated 10 dispatched / 6 received, four missing units at USD 5');await save();
     await tab('Eligibility and Deadline');await click('action_configure_deadline');
     await input('date','12/01/2026');await input('reason','SYNTHETIC verified completed stock dispatch anchor');await click('action_execute');
