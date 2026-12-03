@@ -1182,7 +1182,7 @@ class RecoveryCorrectionDecision(models.TransientModel):
             'reason':self.reason,'source_reference':r.external_reference,'evidence_ids':[Command.set(r.evidence_ids.ids)],
             'previous_values':{'state':r.state,'reviewed_by':r.reviewed_by.id,'reviewed_at':str(r.reviewed_at),
                 'amount':r.amount,'lines':[(l.identity,l.quantity,l.cash_amount) for l in r.line_ids]},
-            'resulting_values':{'state':'draft'}})
+            'result_values':{'state':'draft'}})
         r._put({'state':'draft','reviewed_by':False,'reviewed_at':False})
         c._close_recovery_activity('recovery-%s' % r.id)
         return {'type':'ir.actions.act_window_close'}

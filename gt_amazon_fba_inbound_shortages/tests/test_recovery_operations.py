@@ -464,3 +464,40 @@ class TestRecoveryOperations(FbaCase):
         self.post(r)
         self.assertEqual(c.total_recovered_units,2)
         self.assert_blocked(ValidationError,self.decision(c,'recovery_correction',recovery_id=r.id).action_execute)
+
+
+    def test_dashboard_current_versions_and_net_transaction_charts(self):
+        c=self.submitted()
+        p=self.recovery(c);self.post(p)
+        rev=self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash_reverse',
+            'amount':1,'external_reference':'SYNTHETIC-DASH-CLAWBACK','source':'SYNTHETIC money-only source',
+            'reversal_of_id':p.id,'reversal_reason':'SYNTHETIC amount correction',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)]})
+        self.post(rev)
+        self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
+        data=self.menv['gt.fba.dashboard'].dashboard_data({'account_id':c.account_id.id})
+        cards={r['key']:r['value'] for r in data['cards']}
+        self.assertEqual((cards['shortage_units'],cards['effective_submitted_units'],cards['ledger_net_cash']),(1,2,3))
+        self.assertEqual(sum(r['value'] for r in data['charts'][2]['rows']),2)
+        cash=data['charts'][4]['rows']
+        self.assertEqual((sum(r['gross'] for r in cash),sum(r['reversal'] for r in cash),sum(r['value'] for r in cash)),(4,1,3))
+        self.assertEqual(sum(r['value'] for r in data['charts'][3]['rows']),1)
+        self.assertTrue(all(len(row['cells'])==len(table['columns']) for table in data['tables'] for row in table['rows']))
+        for key in ('shipments','shortages','overages','incomplete','open_claims','evidence','review','approved','submitted','awaiting','additional','deadlines','unknown','stale','conflicts'):
+            action=self.menv['gt.fba.dashboard'].dashboard_action(key,{'account_id':c.account_id.id})
+            self.assertEqual(self.menv[action['res_model']].search_count(action['domain']),cards[key])
+        self.assert_blocked(AccessError,lambda:self.menv['gt.fba.dashboard'].with_user(self.operator).with_context(allowed_company_ids=[self.company.id]).dashboard_data({'company_id':self.other.id}))
+
+    def test_inventory_evidence_and_pending_recovery_status(self):
+        c=self.submitted()
+        self.assertEqual(c.recovery_status,'none')
+        r=self.recovery(c,kind='replacement',amount=0)
+        r.write({'evidence_ids':[Command.clear()]})
+        self.assert_blocked(ValidationError,r.action_submit_for_verification)
+        r.write({'evidence_ids':[Command.set(c.evidence_ids.ids)]})
+        r.action_submit_for_verification()
+        self.assertEqual(c.recovery_status,'pending')
+        r.action_verify_recovery()
+        self.assertEqual((c.total_recovered_units,c.unresolved_units),(0,2))
+        r.action_post_recovery()
+        self.assertEqual((c.inventory_replacement_units,c.recovery_status),(1,'partial'))

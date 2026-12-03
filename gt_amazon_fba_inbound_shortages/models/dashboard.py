@@ -99,18 +99,18 @@ class Dashboard(models.AbstractModel):
             cards.append({'key': key, 'label': label, 'value': c[key], 'model': C._name, 'domain': claims, 'money': key == 'unresolved_cost'})
         cash_domain = recoveries + [('state', 'in', ['posted', 'fully_reversed'])]
         cash = sums(R, cash_domain, ['ledger_net_cash', 'ledger_unallocated_cash'])
-        for key, label in [('ledger_net_cash', 'Actual net cash Â· transaction dates'), ('ledger_unallocated_cash', 'Unallocated net cash Â· transaction dates')]:
+        for key, label in [('ledger_net_cash', 'Actual net cash  /  transaction dates'), ('ledger_unallocated_cash', 'Unallocated net cash  /  transaction dates')]:
             cards.append({'key': key, 'label': label, 'value': cash[key], 'model': R._name, 'domain': cash_domain, 'money': True})
         cards.append({'key': 'percentage', 'label': 'Weighted unit recovery %', 'value': 100 * c['total_recovered_units'] / c['effective_submitted_units'] if c['effective_submitted_units'] else 0, 'model': C._name, 'domain': claims})
         charts = []
-        charts.append({'title': 'Shipment status Â· current dispatch cohort', 'rows': [{'label': key, 'value': count} for key, count in Q._read_group(rec, ['classification'], ['__count'])]})
+        charts.append({'title': 'Shipment status  /  current dispatch cohort', 'rows': [{'label': dict(Q._fields['classification'].selection).get(key, key or 'Unknown'), 'value': count} for key, count in Q._read_group(rec, ['classification'], ['__count'])]})
         missing_receipts = S.search_count(shipments + [('current_reconciliation_id', '=', False)])
         if missing_receipts:
             charts[0]['rows'].append({'label': 'No receipt / incomplete coverage', 'value': missing_receipts})
-        charts.append({'title': 'Claim pipeline Â· creation dates', 'rows': [{'label': key, 'value': count} for key, count in C._read_group(claims, ['state'], ['__count'])]})
-        charts.append({'title': 'Recovery breakdown Â· claim cohort', 'rows': [{'label': key.replace('_', ' ').title(), 'value': c[key]} for key in ('inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'unresolved_units')]})
+        charts.append({'title': 'Claim pipeline  /  creation dates', 'rows': [{'label': dict(C._fields['state'].selection).get(key, key or 'Unknown'), 'value': count} for key, count in C._read_group(claims, ['state'], ['__count'])]})
+        charts.append({'title': 'Recovery breakdown  /  claim cohort', 'rows': [{'label': key.replace('_', ' ').title(), 'value': c[key]} for key in ('inventory_found_units', 'inventory_replacement_units', 'cash_reimbursed_units', 'unresolved_units')]})
         charts.append({'title': 'Current known shortages by dispatch month (not historical as-of)', 'rows': [{'label': str(month), 'value': qty, 'exposure': exposure, 'unknown_identities': unknown} for month, qty, exposure, unknown in Q._read_group(rec, ['dispatch_date:month'], ['shortage_units:sum','known_exposure:sum','unreported_identity_count:sum'])]})
-        charts.append({'title': 'Actual cash by transaction month Â· gross / reversal / net', 'rows': [{'label': str(month), 'value': net, 'gross': gross, 'reversal': reversal} for month, gross, reversal, net in R._read_group(cash_domain, ['recovery_date:month'], ['ledger_gross_cash:sum', 'ledger_cash_reversal:sum', 'ledger_net_cash:sum'])]})
+        charts.append({'title': 'Actual cash by transaction month  /  gross / reversal / net', 'rows': [{'label': str(month), 'value': net, 'gross': gross, 'reversal': reversal} for month, gross, reversal, net in R._read_group(cash_domain, ['recovery_date:month'], ['ledger_gross_cash:sum', 'ledger_cash_reversal:sum', 'ledger_net_cash:sum'])]})
         for card in cards:
             card['tone'] = 'danger' if card['key'] in ('unresolved_units','unresolved_cost','known_exposure','shortage_units','conflicts') else 'warning' if card['key'] in ('incomplete','unknown','deadlines','evidence','stale') else 'success' if card['key'] in ('ledger_net_cash','total_recovered_units','inventory_found_units','cash_reimbursed_units','percentage') else 'blue'
         for chart in charts:
@@ -121,16 +121,32 @@ class Dashboard(models.AbstractModel):
         for key, title, order in [('deadlines', 'Upcoming claim deadlines', 'deadline,id'), ('evidence', 'Pending evidence', 'missing_count desc,id'), ('awaiting', 'Pending Amazon responses', 'submission_date,id'), ('conflicts', 'Recovery conflicts', 'id desc'), ('shortages', 'Highest known shortage exposure', 'known_exposure desc,id')]:
             metric_label, model, domain = specs[key]
             records = model.search(domain, order=order, limit=10)
+            columns = {
+                'shortages':['Marketplace','Known shortage units','Known exposure (%s)' % company.currency_id.name,'Owner'],
+                'deadlines':['Shipment','Verified deadline','Days remaining','Owner','Evidence verified'],
+                'evidence':['Shipment','Missing requirements','Deadline status','Owner'],
+                'awaiting':['Shipment','Amazon case','Submitted','Last response','Next follow-up'],
+                'conflicts':['SKU identity','Potential overlap','Conflict type','Review owner'],
+            }[key]
             rows = []
             for r in records:
-                if model == C:
-                    detail = '%s Â· %s missing Â· %s Â· %s' % (r.deadline or 'Unknown deadline', r.missing_count, r.case_id or 'No case reference', r.user_id.name)
-                elif model == Q:
-                    detail = '%s units Â· %s %s Â· %s' % (r.shortage_units, r.known_exposure, company.currency_id.name, r.user_id.name or '')
+                if key == 'shortages':
+                    cells = [r.marketplace_identifier,str(r.shortage_units),str(r.known_exposure),r.user_id.name or 'Unassigned']
+                    name = r.shipment_id.display_name
+                elif key == 'deadlines':
+                    cells = [r.shipment_id.display_name,str(r.deadline),str(r.days_remaining),r.user_id.name or 'Unassigned','%.1f%%' % r.evidence_pct]
+                    name = r.name
+                elif key == 'evidence':
+                    cells = [r.shipment_id.display_name,str(r.missing_count),dict(C._fields['deadline_status'].selection).get(r.deadline_status,'Unknown'),r.user_id.name or 'Unassigned']
+                    name = r.name
+                elif key == 'awaiting':
+                    cells = [r.shipment_id.display_name,r.case_id or 'No case',str(r.submission_date or 'Unknown'),str(r.last_response_date or 'No response'),str(r.next_followup or 'Not scheduled')]
+                    name = r.name
                 else:
-                    detail = '%s Â· %s Â· overlap %s' % (r.identity, r.kind, r.overlap_units)
-                rows.append({'id': r.id, 'name': r.display_name, 'detail': detail})
-            tables.append({'key': key, 'title': title, 'model': model._name, 'rows': rows})
+                    cells = [r.identity,str(r.overlap_units),dict(r._fields['kind'].selection).get(r.kind,r.kind),r.claim_id.user_id.name or 'Unassigned']
+                    name = r.claim_id.name
+                rows.append({'id': r.id, 'name': name, 'cells': cells})
+            tables.append({'key': key, 'title': title, 'model': model._name, 'columns':columns,'rows': rows})
         return {'company': company.name, 'currency': company.currency_id.name, 'company_id': company.id, 'cards': cards, 'charts': charts, 'tables': tables,
             'companies': self.env.companies.read(['name']), 'users': self.env['res.users'].search_read([('company_ids', 'in', [company.id]), ('share', '=', False)], ['name'], limit=200), 'accounts': self.env['gt.fba.account'].search_read([('company_id', '=', company.id)], ['name'], limit=500),
             'basis': 'Shipments: dispatch dates. Claims and recovery quantities: claim creation dates, lifetime effective recovery. Cash: transaction dates. Current exposure: latest reconciliation only. Incomplete coverage is provisional; metrics are internal analysis.'}

@@ -226,7 +226,7 @@ class RecoveryBaselineMetrics(models.Model):
     def _baseline_metrics(self):
         for c in self:
             c.submitted_cost_basis = sum(s['approved_qty'] * s['unit_cost'] for s in c._effective_baseline())
-            c.unclaimed_shortage_units = c.original_shortage - c.original_submitted_units
+            c.unclaimed_shortage_units = sum(s['original_shortage'] - min(s['original_shortage'],s['approved_qty']) for s in c._effective_baseline()) if c.submitted_revision_id else c.original_shortage
             posted = c.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
             c.reversed_recovery_units = sum(r.units for r in posted if r.recovery_type.endswith('reverse'))
             c.quantity_unverified_cash = sum(r.company_currency_id.round((r.unallocated_cash + sum(l.cash_amount for l in r.line_ids if not l.quantity)) * r.exchange_rate)

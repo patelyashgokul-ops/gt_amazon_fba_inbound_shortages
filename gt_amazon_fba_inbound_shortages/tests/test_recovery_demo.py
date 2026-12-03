@@ -100,3 +100,7 @@ class TestRecoveryDemo(TestClaimDemo):
         self.assertEqual(len(c.recovery_review_ids),1)
         self.assertEqual(c.recovery_review_ids.candidate_units,5)
         self.assertEqual(c.recovery_review_ids.identity,c.line_ids.filtered(lambda l:l.merchant_sku=='SKU-002').identity)
+        data=self.menv['gt.fba.dashboard'].dashboard_data({'account_id':c.account_id.id})
+        cards={r['key']:r['value'] for r in data['cards']}
+        self.assertEqual(cards['incomplete'],1)
+        self.assertEqual(sum(r['unknown_identities'] for r in data['charts'][3]['rows']),1)
