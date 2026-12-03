@@ -615,6 +615,12 @@ class Claim(models.Model):
 
 class ClaimLine(models.Model):
     _name = 'gt.fba.claim.line'
+    _rec_names_search = ['merchant_sku', 'fnsku']
+
+    @api.depends('merchant_sku', 'fnsku')
+    def _compute_display_name(self):
+        for line in self:
+            line.display_name = ' / '.join(filter(None, (line.merchant_sku, line.fnsku)))
     _inherit = 'gt.fba.calculated.mixin'
     _description = 'Claim SKU identity preparation snapshot'
 

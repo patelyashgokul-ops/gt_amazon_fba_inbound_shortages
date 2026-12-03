@@ -491,6 +491,13 @@ class Recovery(models.Model):
 class RecoveryLine(models.Model):
 
     _name = 'gt.fba.recovery.line'
+    _rec_names_search = ['merchant_sku', 'source_line_reference']
+
+    @api.depends('merchant_sku', 'identity', 'source_line_reference', 'recovery_id.name')
+    def _compute_display_name(self):
+        for line in self:
+            line.display_name = ' — '.join(filter(None, (line.recovery_id.name,
+                line.merchant_sku or line.identity, line.source_line_reference)))
 
     _inherit = 'gt.fba.company.mixin'
 
