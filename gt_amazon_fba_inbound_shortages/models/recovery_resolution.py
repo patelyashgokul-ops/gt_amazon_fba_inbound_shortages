@@ -1,4 +1,4 @@
-﻿"""Receipt provenance, conflict review and internal claim resolution."""
+Ã¯Â»Â¿"""Receipt provenance, conflict review and internal claim resolution."""
 from odoo import api, fields, models, Command, _
 from odoo.exceptions import AccessError, ValidationError, UserError
 from .common import manager, whole
@@ -101,6 +101,12 @@ class RecoveryResolution(models.Model):
             c.recovery_status = ('conflict' if c.pending_conflict_count or c.recovery_resolution == 'review' else
                 'closed' if c.recovery_resolution == 'unrecovered' else 'full' if c.effective_submitted_units and not c.unresolved_units else
                 'partial' if c.total_recovered_units else 'pending' if any(r.state in ('pending', 'verified') for r in c.recovery_ids) else 'none')
+
+    def _close_recovery_activity(self, key):
+        self.ensure_one()
+        marker = 'FBA:%s:%s' % (self.id, key)
+        for activity in self.activity_ids.filtered(lambda a: a.summary == marker):
+            activity.action_feedback(feedback='Completed by the controlled recovery workflow.')
 
     def _resolution_wizard(self, operation, review=False):
         self.ensure_one()
@@ -248,7 +254,9 @@ class ResolutionWizard(models.TransientModel):
                 raise ValidationError(_('An open exact-claim review and verified evidence are required.'))
             r._update({'state': 'authorized' if self.allocation_authorized and r.kind != 'correction' else 'dismissed',
                 'reason': self.reason, 'evidence_ids': [Command.set(self.evidence_ids.ids)], 'reviewed_by': self.env.uid, 'reviewed_at': fields.Datetime.now()})
-            c._close_activities('recovery-review-%s' % r.id)
+            c._close_recovery_activity('recovery-review-%s' % r.id)
+            if r.kind == 'money' and r.recovery_id:
+                c._close_recovery_activity('money-reversal-%s' % r.recovery_id.id)
             c._recovery_audit('conflict_resolved', self.reason)
         else:
             if self.operation != 'reopen':
@@ -267,6 +275,8 @@ class ResolutionWizard(models.TransientModel):
 class RecoveryExtended(models.Model):
     _inherit = 'gt.fba.recovery'
     external_transaction_date = fields.Date()
+    exchange_rate_date = fields.Date(related='recovery_date', store=True, string='Frozen conversion date')
+    posted_case_id = fields.Char(readonly=True, string='Case reference at recovery posting')
     amazon_reason = fields.Text()
     allocation_basis = fields.Text()
 
@@ -300,6 +310,7 @@ class RecoveryExtended(models.Model):
         before = {r.id: r.claim_id.recovery_summary for r in self}
         result = super().action_post_recovery()
         for r in self:
+            r._put({'posted_case_id': r.claim_id.case_id})
             r.claim_id._recovery_audit('full_reversal' if r.reversal_of_id.state == 'fully_reversed' else 'partial_reversal' if r.reversal_of_id else 'recovery_posted', r.source, r)
             if (r.recovery_type or '').endswith('reverse'):
                 if r.claim_id.recovery_resolution in ('recovered', 'unrecovered'):

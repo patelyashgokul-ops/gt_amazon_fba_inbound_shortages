@@ -273,3 +273,12 @@ class AllocationSkuSelection(models.TransientModel):
                 raise ValidationError(_('Select an exact submitted SKU belonging to this claim.'))
             self.identity = self.submitted_line_id.identity
         return super().action_execute()
+
+class CashAllocationCurrencyScope(models.Model):
+    _inherit = 'gt.fba.cash.allocation'
+
+    def _read_group(self, domain, groupby=(), aggregates=(), **kwargs):
+        if any(a.split(':')[0] == 'cash_amount' for a in aggregates):
+            if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
+                raise UserError(_('Select one original payment currency for later cash allocation analysis.'))
+        return super()._read_group(domain, groupby, aggregates, **kwargs)

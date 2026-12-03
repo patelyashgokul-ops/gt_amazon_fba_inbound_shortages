@@ -1,4 +1,4 @@
-﻿"""Internal analytical recovery ledger. Never creates stock or accounting entries."""
+ï»¿"""Internal analytical recovery ledger. Never creates stock or accounting entries."""
 import math
 from odoo import api, fields, models, Command, _
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -209,7 +209,7 @@ class Recovery(models.Model):
                 original.invalidate_recordset()
                 if not original.effective_units and original.currency_id.is_zero(original.effective_amount):
                     original._put({'state': 'fully_reversed'})
-            r.claim_id._close_activities('recovery-%s' % r.id)
+            r.claim_id._close_recovery_activity('recovery-%s' % r.id)
 
     def action_cancel_recovery(self):
         self._lock()
@@ -217,6 +217,8 @@ class Recovery(models.Model):
             raise UserError(_('Only unverified transactions can be cancelled.'))
         self._put({'state': 'cancelled'})
         self._event('cancelled')
+        for r in self:
+            r.claim_id._close_recovery_activity('recovery-%s' % r.id)
 
     def action_reverse_recovery(self):
         manager(self.env)

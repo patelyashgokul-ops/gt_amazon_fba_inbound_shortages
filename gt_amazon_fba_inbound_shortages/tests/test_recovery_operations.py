@@ -378,3 +378,11 @@ class TestRecoveryOperations(FbaCase):
         c._record_submission('SYNTHETIC-FORGED-REV-CASE',fields.Date.today(),'SYNTHETIC manual submission')
         forged=self.recovery(c,kind='cash_reverse',ref='SYNTHETIC-FORGED-REV')
         self.assert_blocked(ValidationError,forged.action_submit_for_verification)
+    def test_activity_completion_uses_exact_transaction_marker(self):
+        c=self.submitted();r=self.recovery(c)
+        r.action_submit_for_verification()
+        other_key='recovery-%s0'%r.id
+        c._activity(other_key,'SYNTHETIC separate transaction follow-up')
+        r.action_verify_recovery();r.action_post_recovery()
+        self.assertTrue(c.activity_ids.filtered(lambda a:a.summary=='FBA:%s:%s'%(c.id,other_key)))
+        self.assertFalse(c.activity_ids.filtered(lambda a:a.summary=='FBA:%s:recovery-%s'%(c.id,r.id)))
