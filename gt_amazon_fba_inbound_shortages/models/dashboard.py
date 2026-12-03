@@ -157,7 +157,7 @@ class Dashboard(models.AbstractModel):
         card = next((c for c in data['cards'] if c['key'] == key), None)
         if not card:
             raise ValidationError(_('Unknown dashboard metric.'))
-        return {'type': 'ir.actions.act_window', 'name': card['label'], 'res_model': card['model'], 'view_mode': 'list,form', 'domain': card['domain'],
+        return {'type': 'ir.actions.act_window', 'name': card['label'], 'res_model': card['model'], 'view_mode': 'list,form', 'views': [[False,'list'],[False,'form']], 'domain': card['domain'],
             'context': {'allowed_company_ids': [data['company_id']]}}
 
 

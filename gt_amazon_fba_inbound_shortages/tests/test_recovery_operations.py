@@ -91,6 +91,7 @@ class TestRecoveryOperations(FbaCase):
         self.assertEqual(cards['effective_submitted_units']['value'], 2)
         self.assertEqual(cards['percentage']['value'], 50)
         action = service.dashboard_action('shipments', {'account_id': c.account_id.id})
+        self.assertEqual(action['views'],[[False,'list'],[False,'form']])
         self.assertEqual(self.menv[action['res_model']].search_count(action['domain']), cards['shipments']['value'])
         self.assert_blocked(ValidationError, lambda: service.dashboard_data({'date_from': '2026-12-02', 'date_to': '2026-01-01'}))
         self.assert_blocked(ValidationError, lambda: service.dashboard_data({'domain': []}))
