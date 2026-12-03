@@ -360,7 +360,7 @@ class TestReceipts(FbaCase):
             mapping=self.make_mapping(product,'SKU-%03d'%i)
             line=self.line(shipment,qty,mapping=mapping);self.pack(line,identifier='DEMO-%s'%i)
         self.approve(shipment);shipment.action_prepare_dispatch();shipment.action_freeze_dispatch()
-        fixtures=Path(__file__).resolve().parents[1]/'.test'/'fixtures'
+        fixtures=Path(__file__).resolve().parent/'fixtures'
         batches=[]
         for letter,asof in (('A','2026-11-01 12:00:00'),('B','2026-11-02 12:00:00')):
             b=self.menv['gt.fba.import.batch'].create({'shipment_id':shipment.id,'company_id':self.company.id,
