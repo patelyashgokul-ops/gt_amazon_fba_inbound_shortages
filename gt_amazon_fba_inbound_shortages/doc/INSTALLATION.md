@@ -24,14 +24,16 @@ gt_amazon_fba_inbound_shortages -d YOUR_TEST_DATABASE --stop-after-init` command
 Perform the same update in production only after verifying the test duplicate.
 Do not delete frozen records or edit database tables to bypass upgrade errors.
 
-The final Windows QA configuration uses Odoo's database-backed attachment storage
-(`ir_attachment.location = db`) configured before creating operational evidence.
-The unmodified tested Odoo revision has a Windows read-only filestore garbage
-collection defect; the default Windows file backend is not qualified by this
-release. No core patches are included. Do not change the storage backend of an
-existing evidence database without a tested migration: immutable source document
-protection rejects ordinary attachment rewrites, including standard force-storage
-migration. Ask support to qualify the migration before proceeding.
+Windows QA uses standard file-backed attachments with a test-only permission
+cleanup before Odoo's unchanged garbage collector. The tested upstream revision
+has a Windows read-only filestore cleanup defect. Production Windows cleanup
+remains unqualified; resolve this with a supported upstream environment before
+production deployment. No production workaround or core patch is included.
+Database attachment storage is not a validated workaround: newly compiled Odoo
+asset attachments can redirect to their own URLs in this revision. Do not change
+an existing evidence backend without a qualified migration; immutable source
+document protection rejects ordinary source attachment rewrites, including
+standard force-storage migration. Ask support to qualify the deployment first.
 
 Include all private evidence and its chosen backend in backups, control server
 access and configure HTTPS at your reverse proxy.

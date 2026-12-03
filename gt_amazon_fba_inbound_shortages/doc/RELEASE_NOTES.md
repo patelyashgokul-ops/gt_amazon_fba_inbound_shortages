@@ -22,10 +22,11 @@ Only generic normalized CSV/TSV receipt compatibility is claimed. The separate
 QA release report records actual final test results and artifact checksums;
 previous phase handovers alone do not establish final publication readiness.
 
-Windows verification uses database-backed attachments. Default Windows filestore
-garbage collection failed in the unmodified tested upstream revision. Existing
-immutable evidence requires a separately qualified storage migration; standard
-force-storage rewriting is intentionally blocked by source-document protection.
+Windows tests use standard file storage with test-only permission cleanup before
+the unchanged core collector. Default production Windows cleanup remains
+unqualified. Database-backed compiled assets also exposed an upstream redirect
+problem, so database storage is not advertised as a workaround. Existing
+immutable evidence requires a separately qualified storage migration.
 
 No live Amazon API, automated claims, inventory/accounting postings or guaranteed
 reimbursement. No universal verified Amazon policy default. Configure and verify
