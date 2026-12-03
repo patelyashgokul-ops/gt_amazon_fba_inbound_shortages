@@ -530,3 +530,17 @@ class TestRecoveryOperations(FbaCase):
         self.assertAlmostEqual(sum(split['lines'].values())+sum(split['allocations'].values()),p.company_amount)
         self.assertEqual((c.actual_net_cash,c.unallocated_cash,c.total_recovered_units),(0.01,0,2))
         self.assertAlmostEqual(c.cash_variance,-9.99)
+
+
+    def test_native_evidence_binary_values_and_metadata_scope(self):
+        import base64
+        from odoo.tools.binary import BinaryBytes
+        c=self.submitted();raw=b'SYNTHETIC Odoo 20 native binary source.'
+        common={'company_id':c.company_id.id,'claim_id':c.id,'category':'additional',
+            'title':'SYNTHETIC native binary API','source':'SYNTHETIC source, no actual transaction.'}
+        evidence=self.menv['gt.fba.evidence'].with_user(self.operator)
+        for upload in ({'filename':'SYNTHETIC.txt','content':base64.b64encode(raw).decode()},BinaryBytes(raw)):
+            doc=evidence.create(dict(common,filename='SYNTHETIC.txt',upload=upload))
+            self.assertEqual((bytes(doc.attachment_id.raw),doc.status,doc.uploaded_by.id),(raw,'pending',self.operator.id))
+        for upload in ({'filename':'OTHER.txt','content':base64.b64encode(raw).decode()}, {'filename':'SYNTHETIC.txt'}, {'content':None}):
+            self.assert_blocked(ValidationError,lambda:evidence.create(dict(common,filename='SYNTHETIC.txt',upload=upload)))

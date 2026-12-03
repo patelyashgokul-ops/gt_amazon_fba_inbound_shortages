@@ -5,6 +5,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .common import manager
 from .receipt import operator, clean_defaults
 from .claim_tools import CATEGORIES, document_type, digest
+from odoo.tools.binary import BinaryValue
 
 
 class Evidence(models.Model):
@@ -62,9 +63,24 @@ class Evidence(models.Model):
                 raise AccessError(_('Evidence company must match its claim.'))
             try:
                 encoded = vals.pop('upload', b'')
-                if len(encoded) > (claim.account_id.evidence_max_mb * 1024 * 1024 + 2) // 3 * 4 + 4:
-                    raise ValueError('Encoded evidence exceeds the configured upload size limit.')
-                data = base64.b64decode(encoded, validate=True)
+                maximum = claim.account_id.evidence_max_mb * 1024 * 1024
+                if isinstance(encoded, dict):
+                    if set(encoded) - {'filename','content'} or 'content' not in encoded:
+                        raise ValueError('Provide a native binary filename/content payload.')
+                    upload_name = encoded.get('filename')
+                    if upload_name and vals.get('filename') and upload_name != vals['filename']:
+                        raise ValueError('Upload filename does not match the document filename.')
+                    if upload_name:
+                        vals['filename'] = upload_name
+                    encoded = encoded['content']
+                if isinstance(encoded, BinaryValue):
+                    if encoded.size > maximum:
+                        raise ValueError('Evidence exceeds the configured upload size limit.')
+                    data = bytes(encoded)
+                else:
+                    if not isinstance(encoded, (str, bytes)) or len(encoded) > (maximum + 2) // 3 * 4 + 4:
+                        raise ValueError('Invalid or oversized encoded evidence.')
+                    data = base64.b64decode(encoded, validate=True)
                 mime = document_type(data, vals.get('filename', ''), claim.account_id.evidence_max_mb * 1024 * 1024)
             except (ValueError, TypeError, OSError) as exc:
                 raise ValidationError(str(exc)) from exc
