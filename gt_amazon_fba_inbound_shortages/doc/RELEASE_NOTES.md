@@ -8,7 +8,10 @@ Includes dispatch snapshots, carton contents, cumulative receipt import,
 reconciliation/investigation, policy-scoped internal claims/evidence approval,
 PDF/ZIP exports, manual external cases, physical/cash recovery, reversals,
 resolution, dashboard and native analysis views. Customer guides and final
-release verification have been added. Demo and template files are synthetic.
+release verification have been added. Unused production imports were removed.
+An uninstall hook removes dynamically created company recovery sequences that
+standard XML cleanup did not own. Test artifact directories are created by the
+shipped test infrastructure when absent. Demo and template files are synthetic.
 
 Release status: **candidate; not approved for publication**. The exact approved
 publisher listing design and authentic Amazon receipt-profile qualification are
@@ -16,6 +19,11 @@ not supplied. The provisional listing must not be represented as approved.
 Only generic normalized CSV/TSV receipt compatibility is claimed. The separate
 QA release report records actual final test results and artifact checksums;
 previous phase handovers alone do not establish final publication readiness.
+
+Windows verification uses database-backed attachments. Default Windows filestore
+garbage collection failed in the unmodified tested upstream revision. Existing
+immutable evidence requires a separately qualified storage migration; standard
+force-storage rewriting is intentionally blocked by source-document protection.
 
 No live Amazon API, automated claims, inventory/accounting postings or guaranteed
 reimbursement. No universal verified Amazon policy default. Configure and verify

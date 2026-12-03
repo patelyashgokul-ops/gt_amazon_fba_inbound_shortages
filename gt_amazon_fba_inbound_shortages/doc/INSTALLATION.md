@@ -24,8 +24,17 @@ gt_amazon_fba_inbound_shortages -d YOUR_TEST_DATABASE --stop-after-init` command
 Perform the same update in production only after verifying the test duplicate.
 Do not delete frozen records or edit database tables to bypass upgrade errors.
 
-Store private evidence in the normal private Odoo filestore. Include it in
-backups, control server access and configure HTTPS at your reverse proxy.
+The final Windows QA configuration uses Odoo's database-backed attachment storage
+(`ir_attachment.location = db`) configured before creating operational evidence.
+The unmodified tested Odoo revision has a Windows read-only filestore garbage
+collection defect; the default Windows file backend is not qualified by this
+release. No core patches are included. Do not change the storage backend of an
+existing evidence database without a tested migration: immutable source document
+protection rejects ordinary attachment rewrites, including standard force-storage
+migration. Ask support to qualify the migration before proceeding.
+
+Include all private evidence and its chosen backend in backups, control server
+access and configure HTTPS at your reverse proxy.
 Evidence defaults to 20 MB per file, 200 package documents and 100 MB total
 package size; a manager can reduce seller-account limits.
 
