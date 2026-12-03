@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from odoo import Command, fields
 from odoo.tests.common import TransactionCase, new_test_user
 
@@ -8,6 +10,9 @@ class FbaCase(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # Customer archives exclude generated evidence, including its directory.
+        # Create the test artifact root when running the shipped tests directly.
+        (Path(__file__).resolve().parents[1] / '.test').mkdir(exist_ok=True)
         cls.company = cls.env.company
         cls.company.currency_id = cls.env.ref('base.USD')
         cls.other = cls.env['res.company'].create({'name': 'FBA isolation company', 'currency_id': cls.env.ref('base.USD').id})

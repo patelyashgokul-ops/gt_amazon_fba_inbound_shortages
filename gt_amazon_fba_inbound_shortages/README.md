@@ -31,5 +31,5 @@ accounting loss or promised reimbursement.
 Support and demonstration requests: patelyash.gokul@gmail.com.
 See LICENSE and doc/THIRD_PARTY_NOTICES.md for distribution terms.
 
-The PHASE*.rst files and README.rst preserve the earlier detailed workflow
-contracts. Release notes and current guides take precedence for release status.
+The complete development project separately preserves earlier phase contracts,
+tests and verification evidence. Current customer guides define product scope.
