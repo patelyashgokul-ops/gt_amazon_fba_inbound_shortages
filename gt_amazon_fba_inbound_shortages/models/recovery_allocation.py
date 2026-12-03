@@ -129,6 +129,8 @@ class AllocationWizard(models.TransientModel):
             except (ValueError, TypeError):
                 raise ValidationError(_('Supply all exact submitted identities with nonnegative whole quantities.'))
             effective = {key: requested[key] + (current[key] if self.amendment_mode == 'supplement' else 0) for key in current}
+            if any(effective[s['identity']] > s['dispatched_qty'] for s in c._effective_baseline()):
+                raise ValidationError(_('Submitted amendment cannot claim more than the exact identity dispatched.'))
             recovered = c._recovery_by_identity()
             if any(effective[key] < recovered[key]['recovered'] for key in effective):
                 raise ValidationError(_('Amendment cannot reduce quantities below existing verified recovery.'))

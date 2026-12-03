@@ -271,6 +271,10 @@ class RecoveryExtended(models.Model):
     def _validate(self):
         super()._validate()
         c = self.claim_id
+        if self.recovery_date > fields.Date.today() or self.external_transaction_date and self.external_transaction_date > fields.Date.today():
+            raise ValidationError(_('Use actual non-future transaction dates.'))
+        if self.company_id not in self.user_id.company_ids:
+            raise ValidationError(_('The responsible user must belong to the recovery company.'))
         if not self.recovery_type.endswith('reverse'):
             for l in self.line_ids:
                 material = c.recovery_review_ids.filtered(lambda r: r.identity == l.identity and r.state == 'open' and r.kind != 'candidate')
