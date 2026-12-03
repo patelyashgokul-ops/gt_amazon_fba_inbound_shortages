@@ -135,5 +135,35 @@ class TestRecoveryUI(FbaCase, HttpCase):
         self.assertEqual((rev.state,original.state,c.actual_net_cash),('posted','fully_reversed',0))
 
 
+    def test_operator_prepares_cash_draft_in_browser(self):
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        self.profile=self.menv['gt.fba.import.profile'].create({'name':'SYNTHETIC operator preparation','company_id':self.company.id})
+        c=self.submitted()
+        context={'default_claim_id':c.id,'default_company_id':c.company_id.id,'default_currency_id':c.currency_id.id,
+            'default_recovery_type':'cash','default_evidence_ids':[(6,0,c.evidence_ids.ids)]}
+        action=self.env['ir.actions.act_window'].create({'name':'SYNTHETIC new cash recovery','res_model':'gt.fba.recovery','view_mode':'form','context':str(context)})
+        code=r"""(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<240;i++){
+            const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+            const result=fn();if(result)return result;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Draft preparation timeout: '+document.body.innerText.slice(-3000));};
+          const fill=(name,value)=>{const input=document.querySelector('.o_field_widget[name="'+name+'"] input,.o_field_widget[name="'+name+'"] textarea');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));};
+          await wait(()=>document.querySelector('.o_field_widget[name="amount"] input'));
+          fill('amount','20');
+          const tab=await wait(()=>Array.from(document.querySelectorAll('.o_notebook_headers .nav-link')).find(e=>e.textContent.trim()==='Transaction Information'));
+          tab.click();await wait(()=>document.querySelector('.o_field_widget[name="external_reference"] input'));
+          fill('external_reference','SYNTHETIC-OPERATOR-UI');fill('source','SYNTHETIC payment source entered in the real operator form, no unit evidence.');
+          const save=await wait(()=>document.querySelector('.o_form_button_save'));save.click();
+          await wait(()=>Array.from(document.querySelectorAll('button[name="action_submit_for_verification"]')).find(e=>e.offsetParent!==null));
+          await new Promise(r=>setTimeout(r,500));
+          if(document.querySelector('.o_error_dialog'))throw new Error(document.body.innerText);
+          console.log('test successful');
+        })();"""
+        self.browser_js('/odoo/action-%s'%action.id,code,login=self.operator.login,timeout=130)
+        record=self.menv['gt.fba.recovery'].search([('external_reference','=','SYNTHETIC-OPERATOR-UI')])
+        self.assertEqual((len(record),record.state,record.amount,record.create_uid.id),(1,'draft',20,self.operator.id))
+        self.assertEqual(c.actual_net_cash,0)
+
+
 for _helper in ('batch','row','status','review','prepare','policy','configure','evidence','complete','approved','submitted','recovery'):
     setattr(TestRecoveryUI, _helper, getattr(TestRecoveryOperations, _helper))
