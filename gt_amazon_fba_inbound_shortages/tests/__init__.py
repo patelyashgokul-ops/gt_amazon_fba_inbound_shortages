@@ -19,3 +19,4 @@ from . import test_recovery_ui
 from . import test_recovery_performance
 from . import test_release
 from . import test_filestore
+from . import test_customer_workflow

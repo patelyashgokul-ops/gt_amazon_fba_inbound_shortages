@@ -32,4 +32,15 @@
   <menuitem id="menu_receipt_imports" name="Receipt Imports" parent="menu_operations" action="action_receipt_imports" sequence="30"/>
   <menuitem id="menu_receipt_resolutions" name="SKU Identity Review" parent="menu_operations" action="action_receipt_resolutions" sequence="40"/>
   <menuitem id="menu_import_profiles" name="Import Profiles" parent="menu_configuration" action="action_import_profiles" sequence="30"/>
+  <record id="receipt_resolution_alias_form" model="ir.ui.view">
+    <field name="name">receipt.resolution.explicit.alias.form</field>
+    <field name="model">gt.fba.import.resolution</field>
+    <field name="inherit_id" ref="receipt_resolution_form"/>
+    <field name="arch" type="xml">
+      <xpath expr="//field[@name='product_id']" position="after">
+        <field name="shipment_id" invisible="1"/>
+        <field name="shipment_line_id" readonly="state != 'proposed'" domain="[('shipment_id','=',shipment_id),('product_id','=',product_id)]" options="{'no_create':True}"/>
+      </xpath>
+    </field>
+  </record>
 </odoo>
