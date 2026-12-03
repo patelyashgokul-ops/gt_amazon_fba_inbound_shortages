@@ -1,5 +1,4 @@
 """Authorized single-company operational dashboard, no evidence payloads."""
-from collections import defaultdict
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from .common import PREFIX

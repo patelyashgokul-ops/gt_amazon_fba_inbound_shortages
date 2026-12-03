@@ -1,6 +1,6 @@
 import base64
 
-from odoo import api, fields, models, Command, _
+from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, UserError, ValidationError
 from .common import manager
 from .receipt import operator, clean_defaults

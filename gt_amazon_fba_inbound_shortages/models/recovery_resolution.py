@@ -2,11 +2,11 @@
 
 from odoo import api, fields, models, Command, _
 
-from odoo.exceptions import AccessError, ValidationError, UserError
+from odoo.exceptions import ValidationError, UserError
 
-from .common import manager, whole
+from .common import manager
 
-from .receipt import operator, clean_defaults
+from .receipt import operator
 
 
 

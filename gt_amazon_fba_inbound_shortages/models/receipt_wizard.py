@@ -1,11 +1,10 @@
-import base64
 import json
 
 from odoo import api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools.binary import BinaryBytes, BinaryValue
 
-from .receipt import operator, configuration
+from .receipt import operator
 from . import receipt_parser as parser
 
 

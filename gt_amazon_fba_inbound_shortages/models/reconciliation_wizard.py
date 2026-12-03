@@ -1,7 +1,7 @@
 """Native transient input forms; decisions persist only through guarded services."""
 import json
 from odoo import fields, models, _
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError
 from .common import manager
 from .receipt import operator
 from .reconciliation import STATUS, REASONS

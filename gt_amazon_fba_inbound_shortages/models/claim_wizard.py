@@ -1,5 +1,5 @@
 from odoo import api, fields, models, Command, _
-from odoo.exceptions import UserError, AccessError, ValidationError
+from odoo.exceptions import UserError, ValidationError
 from .common import manager
 from .receipt import operator
 from .claim import EXTERNAL
