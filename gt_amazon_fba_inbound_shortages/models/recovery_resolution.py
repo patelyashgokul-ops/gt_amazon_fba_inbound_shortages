@@ -534,6 +534,8 @@ class ResolutionWizard(models.TransientModel):
 
                     raise UserError(_('Use recovered closure when no units remain unresolved.'))
 
+            if self.operation == 'reopen' and c.state in ('resolved', 'cancelled'):
+                c._put({'state': 'investigating'})
             c._put({'recovery_resolution': 'review' if self.operation == 'reopen' else self.operation,
 
                 'resolution_reason': self.reason, 'resolved_by': self.env.uid, 'resolved_at': fields.Datetime.now()})
@@ -1090,3 +1092,21 @@ class ReconciliationCurrencyGuard(models.Model):
 
         return super()._read_group(domain, groupby, aggregates, **kwargs)
 
+
+
+class RecoveryPreparationDisplay(models.Model):
+    _inherit = 'gt.fba.recovery'
+    conversion_status = fields.Selection([('none','No Cash Conversion Required'), ('pending','Conversion Pending'),
+        ('frozen','Historical Conversion Frozen')], compute='_conversion_status')
+
+    @api.depends('amount','state')
+    def _conversion_status(self):
+        for r in self:
+            r.conversion_status = 'none' if not r.amount else 'frozen' if r.state in ('posted','fully_reversed') else 'pending'
+
+    @api.onchange('claim_id')
+    def _onchange_claim_scope(self):
+        if self.claim_id:
+            self.company_id = self.claim_id.company_id
+            self.company_currency_id = self.claim_id.currency_id
+            self.currency_id = self.claim_id.currency_id
