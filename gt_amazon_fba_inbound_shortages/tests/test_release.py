@@ -258,3 +258,42 @@ class TestRelease(TestRecoveryDemo, HttpCase):
         self._save('multi_company','two_complete_ledgers.json',json.dumps({'synthetic':True,'ledgers':observed,
             'same_sku_strings':True,'cross_company_read_report_export_rejected':True,
             'mixed_currency_monetary_aggregate_rejected':True},indent=2).encode())
+
+    def test_release_manual_timestamp_browser_timezone(self):
+        self.manager.tz='Asia/Kolkata'
+        wizard=self.menv['gt.fba.import.wizard'].create({'company_id':self.company.id,'account_id':self.account.id,
+            'shipment_id':self.s.id,'profile_id':self.profile.id,'filename':'SYNTHETIC-timezone.csv',
+            'upload':BinaryBytes(b'Shipment ID,Merchant SKU,Received Quantity\nFBA-DEMO-001,SKU-001,190\n'),
+            'manual_asof':'2026-11-03 12:00:00','manual_provenance':'SYNTHETIC timezone input QA'})
+        action=self.env['ir.actions.act_window'].create({'name':'Import Receipt Report',
+            'res_model':wizard._name,'res_id':wizard.id,'view_mode':'form'})
+        code=r'''(async()=>{
+            const wait=async(fn)=>{for(let i=0;i<200;i++){
+                const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+                const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,200));
+            }throw new Error('Timezone wizard did not render');};
+            const input=await wait(()=>document.querySelector('.o_field_widget[name="manual_asof"] input'));
+            const before=input.value;
+            if(!/(17:30|5:30)/.test(before))throw new Error('Expected Kolkata display for 12:00 UTC, got '+before);
+            input.value=before.replace('17:30','18:30').replace('5:30','6:30');
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+            input.dispatchEvent(new Event('change',{bubbles:true}));input.dispatchEvent(new Event('blur',{bubbles:true}));
+            (await wait(()=>document.querySelector('.o_form_button_save'))).click();
+            await new Promise(r=>setTimeout(r,1200));
+            if(document.querySelector('.o_field_invalid'))throw new Error('Datetime input was rejected');
+            console.log('Kolkata manual report input edited from '+before+' to '+input.value);
+            console.log('test successful');
+        })();'''
+        original=ChromeBrowser._wait_code_ok
+        def capture(browser,*args,**kwargs):
+            result=original(browser,*args,**kwargs)
+            browser.take_screenshot(prefix='phase6_08_receipt_import_wizard_').result(timeout=15)
+            return result
+        with patch.object(ChromeBrowser,'_wait_code_ok',capture):
+            self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=100)
+        wizard.invalidate_recordset()
+        self.assertEqual(fields.Datetime.to_string(wizard.manual_asof),'2026-11-03 13:00:00')
+        self._save('ui','timezone_input.json',json.dumps({'user_timezone':'Asia/Kolkata',
+            'initial_stored_utc':'2026-11-03 12:00:00','initial_expected_local':'2026-11-03 17:30:00',
+            'edited_expected_local':'2026-11-03 18:30:00','observed_stored_utc':str(wizard.manual_asof),
+            'result':'PASSED','method':'Actual native browser datetime input and save, followed by ORM read'},indent=2).encode())
