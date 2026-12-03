@@ -1,6 +1,17 @@
 (async () => {
     const f = __FIXTURES__;
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const downloads=[];
+    const nativeSend=XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send=function(body){
+        if(typeof body==='string' && (body.includes('action_generate_claim_pdf')||body.includes('action_export_claim_package'))){
+            this.addEventListener('load',()=>{
+                const result=JSON.parse(this.responseText).result;
+                if(result?.url)downloads.push(result.url);
+            });
+        }
+        return nativeSend.call(this,body);
+    };
     const visible = e => e && e.getClientRects().length && !e.disabled;
     const all = (selector, root=document) => [...root.querySelectorAll(selector)].filter(visible);
     const scope = () => all('.modal').at(-1) || document;
@@ -49,7 +60,18 @@
         option.click(); await pause(350);
     };
     const click = async (name,root=scope()) => {
-        (await wait(()=>all('button[name="'+name+'"]',root)[0],'button '+name)).click(); await pause(450);
+        const before=downloads.length;
+        (await wait(()=>all('button[name="'+name+'"]',root)[0],'button '+name)).click();
+        if(['action_generate_claim_pdf','action_export_claim_package'].includes(name)){
+            await wait(()=>downloads.length>before,'completed export '+name);
+            const response=await fetch(downloads[before],{credentials:'same-origin'});
+            if(!response.ok)throw new Error('Customer export download denied');
+            const bytes=new Uint8Array(await response.arrayBuffer());
+            if(name==='action_generate_claim_pdf' && new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw new Error('Customer PDF signature invalid');
+            if(name==='action_export_claim_package' && (bytes[0]!==80||bytes[1]!==75))throw new Error('Customer ZIP signature invalid');
+            console.log('CUSTOMER DOWNLOAD: '+name+' '+bytes.length+' actual bytes');
+        }
+        await pause(450);
         const error=document.querySelector('.o_error_dialog');
         if(error)throw new Error('Action '+name+': '+error.innerText);
     };
@@ -223,5 +245,6 @@
     for(const xmlid of ['action_shortage_analysis','action_claim_analysis','action_deadlines','action_recovery_analysis'])await menu(xmlid);
     await menu('action_dashboard');await wait(()=>document.querySelectorAll('.gt_card').length>20,'live dashboard metrics');
     step('Complete — native UI only; no business mutation via test RPC');
+    XMLHttpRequest.prototype.send=nativeSend;
     console.log('test successful');
 })();
