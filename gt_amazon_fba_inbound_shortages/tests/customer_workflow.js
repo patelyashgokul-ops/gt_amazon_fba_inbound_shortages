@@ -132,16 +132,15 @@
     step('Obtain the generic template; upload, preview and validate receipt data');
     await click('action_import_receipt');await relation('profile_id','SYNTHETIC customer generic CSV');
     if(!scope().querySelector('a[download="golok_receipt.csv"]'))throw new Error('Customer CSV template link missing');
-    await upload('upload','SYNTHETIC-customer-receipt.csv','Shipment ID,Merchant SKU,Received Quantity,Report Timestamp\n'+shipmentReference+',CUSTOMER-ALIAS,6,2026-12-01 12:00:00\n','text/csv');
+    await upload('upload','SYNTHETIC-customer-receipt.csv','Shipment ID,Merchant SKU,Received Quantity,Report Timestamp\n'+shipmentReference+',CUSTOMER-ALIAS,6,2026-12-01T12:00:00Z\n','text/csv');
     await click('action_preview');await click('action_validate');
     step('Resolve an unknown SKU using an explicit frozen dispatch identity');
     await tab('SKU Exceptions');await click('action_propose');await relation('product_id',f.product);
     await relation('shipment_line_id',sku);await input('reason','SYNTHETIC reviewed alias from source document against exact dispatch SKU');
     await click('action_approve');
     await open('gt.fba.shipment',shipmentId);await click('action_receipt_imports');
-    (await wait(()=>all('.o_data_row')[0],'source import row')).click();await pause(300);
-    await tab('Audit History');await input('review_reason','SYNTHETIC manager reviewed source timestamp and resolved alias');
-    await save();await click('action_manager_apply');
+    (await wait(()=>all('.o_data_row')[0]?.querySelector('.o_data_cell'),'source import row')).click();await pause(300);
+    await click('action_apply');
     step('Review SKU discrepancy and mark the internal investigation ready');
     await open('gt.fba.shipment',shipmentId);await click('action_reconcile_current_receipt');
     await click('action_review');await select('decision','ready');await input('notes','SYNTHETIC customer reviewed four missing units and source coverage');
@@ -189,7 +188,7 @@
     await input('explanation','SYNTHETIC distinct recovered unit',row);
     await tab('Evidence Documents');
     const add=all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0];if(add)add.click();
-    await pause(300);(await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName)),'recovery evidence')).click();
+    await pause(300);(await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'recovery evidence')).click();
     const choose=all('.modal button').find(e=>e.textContent.trim()==='Select');if(choose)choose.click();
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
     step('Record partial cash reimbursement and a partial reversal');
@@ -199,7 +198,7 @@
     await input('quantity',2,row);await input('cash_amount',9,row);await input('source_line_reference','SYNTHETIC-CASH-LINE-001',row);
     await input('explanation','SYNTHETIC two cash units distinct from found unit',row);
     await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
-    (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName)),'cash evidence')).click();
+    (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'cash evidence')).click();
     const chooseCash=all('.modal button').find(e=>e.textContent.trim()==='Select');if(chooseCash)chooseCash.click();
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
     await click('action_reverse_recovery');await input('amount',4);await tab('Transaction Information');
@@ -209,7 +208,7 @@
     await input('quantity',1,row);await input('cash_amount',4,row);await relation('original_line_id',sku,row);
     await input('source_line_reference','SYNTHETIC-REVERSE-LINE-001',row);await input('explanation','SYNTHETIC documented partial reversal',row);
     await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
-    (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName)),'reversal evidence')).click();
+    (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'reversal evidence')).click();
     const chooseReverse=all('.modal button').find(e=>e.textContent.trim()==='Select');if(chooseReverse)chooseReverse.click();
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
     step('Review later receipt candidates/conflicts and administratively resolve remaining units');
