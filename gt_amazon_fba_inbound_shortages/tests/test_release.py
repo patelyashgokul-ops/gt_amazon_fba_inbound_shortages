@@ -122,18 +122,24 @@ class TestRelease(TestRecoveryDemo, HttpCase):
 
     def test_release_authentic_ui_screens(self):
         c,cash = self.combined()
-        targets = [('02_seller_accounts',self.account),('03_sku_mapping',self.maps[0]),
+        wizard=self.menv['gt.fba.import.wizard'].create({'company_id':self.company.id,'account_id':self.account.id,
+            'shipment_id':self.s.id,'profile_id':self.profile.id,'filename':'SYNTHETIC-preview.csv',
+            'upload':base64.b64encode(b'Shipment ID,Merchant SKU,Received Quantity\nFBA-DEMO-001,SKU-001,190\n'),
+            'manual_asof':'2026-11-03 12:00:00','manual_provenance':'SYNTHETIC QA normalized data'})
+        targets = [('01_dashboard',self.env.ref('gt_amazon_fba_inbound_shortages.action_dashboard')),
+                   ('02_seller_accounts',self.account),('03_sku_mapping',self.maps[0]),
                    ('05_shipment_form',self.s),('06_carton_contents',self.s.carton_ids[0]),
+                   ('08_receipt_import_wizard',wizard),('10_receipt_snapshot_history',c.receipt_id),
                    ('11_sku_reconciliation',c.reconciliation_id),('13_claim_form',c),
                    ('15_evidence_documents',c.evidence_ids[0]),('16_deadline_tracking',c.policy_id),
                    ('21_recovery_register',cash)]
         for prefix,record in targets:
-            action = self.env['ir.actions.act_window'].create({'name':'SYNTHETIC QA '+prefix,
-                'res_model':record._name,'res_id':record.id,'view_mode':'form'})
+            action = record if record._name == 'ir.actions.client' else self.env['ir.actions.act_window'].create({
+                'name':'SYNTHETIC QA '+prefix,'res_model':record._name,'res_id':record.id,'view_mode':'form'})
             code = r'''(async()=>{
                 for(let i=0;i<200;i++){
                     const err=document.querySelector('.o_error_dialog');if(err)throw new Error(err.innerText);
-                    if(document.querySelector('.o_form_view .o_form_sheet')){
+                    if(document.querySelector('.o_form_view .o_field_widget') || document.querySelectorAll('.gt_card').length>20){
                         await new Promise(r=>setTimeout(r,600));console.log('test successful');return;
                     }await new Promise(r=>setTimeout(r,200));
                 }throw new Error('Form did not load');
