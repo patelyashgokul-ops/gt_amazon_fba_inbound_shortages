@@ -93,7 +93,13 @@
         await wait(()=>document.querySelector('.o_form_view'),'form '+model);await pause(300);
     };
     const menu = async xmlid => {
-        await action.doAction('gt_amazon_fba_inbound_shortages.'+xmlid);await pause(400);
+        const menuIds={action_shortage_analysis:'menu_shortage_analysis',action_claim_analysis:'menu_claim_analysis',
+            action_deadlines:'menu_deadline_analysis',action_recovery_analysis:'menu_recovery_analysis',action_dashboard:'menu_dashboard'};
+        if(xmlid!=='action_dashboard'){
+            (await wait(()=>all('[data-menu-xmlid="gt_amazon_fba_inbound_shortages.menu_reporting"]')[0],'Reporting menu')).click();
+        }
+        (await wait(()=>all('[data-menu-xmlid="gt_amazon_fba_inbound_shortages.'+menuIds[xmlid]+'"]')[0],'native menu '+xmlid)).click();
+        await pause(400);
         await wait(()=>document.querySelector('.o_list_view,.o_pivot table,.o_graph_renderer canvas,.gt_fba_dashboard'),'menu '+xmlid);
     };
     const recordId = () => {
@@ -122,7 +128,12 @@
     const sku='CUSTOMER-SKU-001';
     const shipmentReference='SYNTHETIC-CUSTOMER-END-TO-END';
     step('Find application configuration; create seller account');
-    await open('gt.fba.account');
+    (await wait(()=>all('.o_navbar_apps_menu button')[0],'application launcher')).click();
+    (await wait(()=>all('.o_app[data-menu-xmlid="gt_amazon_fba_inbound_shortages.menu_root"]')[0],'Amazon FBA application')).click();
+    await wait(()=>document.querySelectorAll('.gt_card').length>20,'application dashboard');
+    (await wait(()=>all('[data-menu-xmlid="gt_amazon_fba_inbound_shortages.menu_configuration"]')[0],'Configuration menu')).click();
+    (await wait(()=>all('[data-menu-xmlid="gt_amazon_fba_inbound_shortages.menu_accounts"]')[0],'Seller Accounts menu')).click();
+    (await wait(()=>all('.o_list_button_add')[0],'New seller account')).click();await pause(350);
     await input('name',account);await input('seller_identifier','SYNTHETIC-CUSTOMER-001');
     await relation('country_id','United States');await input('marketplace_identifier','SYNTHETIC-US-UI');
     await relation('currency_id',f.currency);await relation('dispatch_type_id',f.dispatch_type);
