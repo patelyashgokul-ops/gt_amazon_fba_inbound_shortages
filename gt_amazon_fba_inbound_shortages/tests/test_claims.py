@@ -46,7 +46,7 @@ class TestClaims(FbaCase):
         vals = {'name': 'SYNTHETIC TEST POLICY — NOT AMAZON RULES', 'company_id': self.company.id,
             'marketplace_identifier': self.account.marketplace_identifier, 'account_id': self.account.id if account else False,
             'effective_start': '2020-01-01', 'revision': 'SYNTHETIC-1', 'anchor_type': 'other',
-            'earliest_offset': 0, 'latest_offset': 45, 'timezone': 'America/Los_Angeles',
+            'earliest_offset': 0, 'latest_offset': 45, 'timezone': 'UTC',
             'source_url': 'https://example.invalid/synthetic-policy',
             'source_reference': 'SYNTHETIC TEST FIXTURE. These offsets are not an Amazon policy.',
             'requirement_ids': [Command.create({'company_id': self.company.id, 'name': 'SYNTHETIC '+cat,

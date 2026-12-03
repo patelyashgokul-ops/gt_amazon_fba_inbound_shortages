@@ -187,3 +187,71 @@ class TestRecoveryOperations(FbaCase):
         self.assert_blocked(AccessError, lambda: r.with_context(default_state='posted', fba_internal=True).write({'company_amount': 999}))
         self.assert_blocked(AccessError, lambda: self.menv['gt.fba.recovery.line'].create({'recovery_id': r.id,
             'identity': c.line_ids.identity, 'quantity': 1, 'ledger_units': 999, 'explanation': 'FORGED', 'source_line_reference': 'FORGED'}))
+    def test_cross_company_identity_and_history_protection(self):
+        c = self.submitted()
+        self.assert_blocked(ValidationError, lambda: self.menv['gt.fba.recovery'].create({
+            'claim_id': c.id, 'company_id': self.other.id, 'recovery_type': 'cash', 'amount': 1,
+            'external_reference': 'SYNTHETIC-CROSS', 'source': 'SYNTHETIC invalid company'}))
+        r = self.recovery(c)
+        self.assert_blocked(ValidationError, lambda: r.line_ids.write({'identity': 'DIFFERENT-FNSKU'}))
+        self.assert_blocked(AccessError, lambda: r.line_ids.with_user(self.operator).with_context(allowed_company_ids=[self.other.id]).read(['identity']))
+        self.assert_blocked(AccessError, lambda: r.evidence_ids.with_user(self.operator).with_context(allowed_company_ids=[self.other.id]).read(['title']))
+        self.assert_blocked(AccessError, lambda: c.submitted_revision_id.write({'approved_qty': 999}))
+        frozen = r.line_ids.unit_cost
+        self.product.standard_price = 999
+        self.assertEqual(r.line_ids.unit_cost, frozen)
+        moves = self.env['stock.move'].search_count([])
+        quants = [(q.id, q.quantity, q.reserved_quantity) for q in self.env['stock.quant'].search([])]
+        accounting = self.env['account.move'].search_count([]) if 'account.move' in self.env else None
+        self.post(r)
+        self.assertEqual(self.env['stock.move'].search_count([]), moves)
+        self.assertEqual([(q.id, q.quantity, q.reserved_quantity) for q in self.env['stock.quant'].search([])], quants)
+        if accounting is not None:
+            self.assertEqual(self.env['account.move'].search_count([]), accounting)
+
+    def test_multiple_partial_reversal_limits(self):
+        c = self.submitted()
+        p = self.recovery(c, qty=2, amount=8)
+        self.post(p)
+        def reverse(ref, qty, money):
+            return self.menv['gt.fba.recovery'].create({'claim_id': c.id, 'recovery_type': 'cash_reverse',
+                'currency_id': c.currency_id.id, 'amount': money, 'external_reference': ref,
+                'source': 'SYNTHETIC explicit reversal source', 'reversal_of_id': p.id,
+                'reversal_reason': 'SYNTHETIC verified partial reversal', 'evidence_ids': [Command.set(c.evidence_ids.ids)],
+                'line_ids': [Command.create({'identity': p.line_ids.identity, 'quantity': qty, 'cash_amount': money,
+                    'original_line_id': p.line_ids.id, 'explanation': 'SYNTHETIC reversal allocation', 'source_line_reference': ref})]})
+        a = reverse('SYNTHETIC-REV-A', 1, 3); self.post(a)
+        over = reverse('SYNTHETIC-REV-OVER', 2, 6)
+        self.assert_blocked(ValidationError, over.action_submit_for_verification)
+        b = reverse('SYNTHETIC-REV-B', 1, 5); self.post(b)
+        self.assertEqual((p.state, p.effective_units, p.effective_amount), ('fully_reversed', 0, 0))
+        self.assertEqual((c.total_recovered_units, c.actual_net_cash, c.unresolved_units), (0, 0, 2))
+        self.assert_blocked(ValidationError, reverse('SYNTHETIC-REV-C', 1, 1).action_submit_for_verification)
+
+    def test_all_new_views_and_read_only_reporting(self):
+        prefix = 'gt_amazon_fba_inbound_shortages.'
+        for name in ('recovery_form','recovery_list','recovery_pivot','recovery_graph','recovery_search',
+                     'recovery_line_list','recovery_line_pivot','recovery_line_graph','claim_resolution_list',
+                     'claim_resolution_pivot','recovery_review_form','recovery_review_list','resolution_wizard_form'):
+            view = self.env.ref(prefix + name)
+            self.menv[view.model].get_view(view.id, view.type)
+        for name in ('menu_dashboard','menu_recoveries','menu_recovery_conflicts','menu_recovery_analysis','menu_recovery_allocations','menu_unresolved_claims'):
+            self.assertTrue(self.env.ref(prefix + name).exists())
+        c = self.submitted()
+        self.assert_blocked(AccessError, lambda: self.menv['gt.fba.resolution.wizard'].with_user(self.auditor).create({'claim_id':c.id,'operation':'recovered','reason':'FORGED'}))
+
+    def test_duplicate_payment_across_claims_rejected(self):
+        from datetime import timedelta
+        from psycopg2 import IntegrityError
+        c = self.submitted()
+        self.post(self.recovery(c))
+        self.s, self.dispatch, self.carton, self.content = self.ready()
+        self.s.action_freeze_dispatch()
+        second = self.prepare()
+        second._set_deadline(fields.Date.today() - timedelta(days=5), 'SYNTHETIC verified second case date')
+        self.complete(second)
+        second.line_ids.write({'approved_qty': 2})
+        second.action_submit_for_review(); second.action_approve_claim()
+        second._record_submission('SYNTHETIC-SECOND-CASE', fields.Date.today(), 'SYNTHETIC second submission')
+        self.assert_blocked(IntegrityError, lambda: self.recovery(second))
+        self.assertEqual((c.actual_net_cash, second.actual_net_cash), (4, 0))
