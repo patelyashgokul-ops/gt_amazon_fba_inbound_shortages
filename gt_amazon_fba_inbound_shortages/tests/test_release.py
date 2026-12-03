@@ -213,7 +213,7 @@ class TestRelease(TestRecoveryDemo, HttpCase):
         self.company = company_b
         self.warehouse = self.other_warehouse
         self.account = self.make_account('SYNTHETIC second-company seller',company=company_b,warehouse=self.warehouse)
-        self.menv = self.menv.with_company(company_b)
+        self.menv = self.menv['res.company'].with_company(company_b).env
         self.s = self.shipment(amazon_shipment_id='SYNTHETIC-COMPANY-B')
         self.maps=[];self.products=[]
         for i,(quantity,cost) in enumerate(((200,5),(150,8),(150,12)),1):
