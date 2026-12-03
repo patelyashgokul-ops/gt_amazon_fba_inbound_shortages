@@ -10,6 +10,12 @@ from .common import ChildModel, manager, trimmed, whole
 
 class Shipment(models.Model):
     _name = 'gt.fba.shipment'
+    _rec_names_search = ['name', 'amazon_shipment_id']
+
+    @api.depends('name', 'amazon_shipment_id')
+    def _compute_display_name(self):
+        for shipment in self:
+            shipment.display_name = ' — '.join(filter(None, (shipment.name, shipment.amazon_shipment_id)))
     _inherit = ['gt.fba.company.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'FBA dispatch register'
     _order = 'id desc'

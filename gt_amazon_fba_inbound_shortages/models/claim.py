@@ -20,6 +20,12 @@ DEADLINES = [('policy', 'Policy Verification Required'), ('anchor', 'Anchor Date
 
 class Claim(models.Model):
     _name = 'gt.fba.claim'
+    _rec_names_search = ['name', 'amazon_shipment_id']
+
+    @api.depends('name', 'amazon_shipment_id')
+    def _compute_display_name(self):
+        for claim in self:
+            claim.display_name = ' — '.join(filter(None, (claim.name, claim.amazon_shipment_id)))
     _inherit = ['gt.fba.company.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'Consolidated shipment shortage investigation claim'
     _order = 'id desc'
