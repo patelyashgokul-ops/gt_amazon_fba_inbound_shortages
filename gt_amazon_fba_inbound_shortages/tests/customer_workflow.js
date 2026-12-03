@@ -79,7 +79,7 @@
     };
     const addRow = async name => {
         const w=await wait(()=>widget(name),'table '+name);
-        (await wait(()=>all('.o_field_x2many_list_row_add a',w)[0],'add row '+name)).click();await pause(300);
+        (await wait(()=>all('.o_field_x2many_list_row_add button',w)[0],'add row '+name)).click();await pause(300);
         return await wait(()=>all('.o_selected_row',w)[0] || all('.o_data_row',w).at(-1),'new row '+name);
     };
     const editCell = async (row,name,value,kind='input') => {
@@ -187,7 +187,7 @@
     await input('quantity',1,row);await input('source_line_reference','SYNTHETIC-FOUND-LINE-001',row);
     await input('explanation','SYNTHETIC distinct recovered unit',row);
     await tab('Evidence Documents');
-    const add=all('.o_field_x2many_list_row_add a',widget('evidence_ids'))[0];if(add)add.click();
+    const add=all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0];if(add)add.click();
     await pause(300);(await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName)),'recovery evidence')).click();
     const choose=all('.modal button').find(e=>e.textContent.trim()==='Select');if(choose)choose.click();
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
@@ -197,7 +197,7 @@
     await tab('Recovery Lines');row=await addRow('line_ids');await relation('claim_line_id',sku,row);
     await input('quantity',2,row);await input('cash_amount',9,row);await input('source_line_reference','SYNTHETIC-CASH-LINE-001',row);
     await input('explanation','SYNTHETIC two cash units distinct from found unit',row);
-    await tab('Evidence Documents');all('.o_field_x2many_list_row_add a',widget('evidence_ids'))[0].click();await pause(300);
+    await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
     (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName)),'cash evidence')).click();
     const chooseCash=all('.modal button').find(e=>e.textContent.trim()==='Select');if(chooseCash)chooseCash.click();
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
@@ -207,7 +207,7 @@
     await tab('Recovery Lines');row=await addRow('line_ids');await relation('claim_line_id',sku,row);
     await input('quantity',1,row);await input('cash_amount',4,row);await relation('original_line_id',sku,row);
     await input('source_line_reference','SYNTHETIC-REVERSE-LINE-001',row);await input('explanation','SYNTHETIC documented partial reversal',row);
-    await tab('Evidence Documents');all('.o_field_x2many_list_row_add a',widget('evidence_ids'))[0].click();await pause(300);
+    await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
     (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName)),'reversal evidence')).click();
     const chooseReverse=all('.modal button').find(e=>e.textContent.trim()==='Select');if(chooseReverse)chooseReverse.click();
     await save();await click('action_submit_for_verification');await click('action_verify_recovery');await click('action_post_recovery');
