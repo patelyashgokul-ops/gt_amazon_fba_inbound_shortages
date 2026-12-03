@@ -8,7 +8,7 @@
     'price': 149.00,
     'currency': 'USD',
     'support': 'patelyash.gokul@gmail.com',
-    'live_test_url': 'mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20Amazon%20FBA%20Inbound%20Shortages&body=Hello%20Golok%20Technology%2C%0D%0A%0D%0AI%20would%20like%20to%20schedule%20a%20demonstration%20of%20Amazon%20FBA%20Inbound%20Shortages.%0D%0A%0D%0ACompany%20Name%3A%0D%0ACountry%3A%0D%0ANumber%20of%20Amazon%20Seller%20Accounts%3A%0D%0AApproximate%20Monthly%20FBA%20Shipments%3A%0D%0APreferred%20Demo%20Date%3A%0D%0A%0D%0AThank%20you.',
+    'live_test_url': 'https://mail.google.com/mail/?view=cm&fs=1&to=patelyash.gokul%40gmail.com&su=Schedule%20Demo%20-%20Amazon%20FBA%20Inbound%20Shortages',
     'images': ['static/description/banner.png'],
     'depends': ['stock', 'mail'],
     'data': ['security/groups.xml', 'security/ir.access.csv',
