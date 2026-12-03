@@ -181,7 +181,7 @@ class RecoveryResolution(models.Model):
 
             c.actual_net_cash = sum(r.company_amount * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if (r.recovery_type or '').startswith('cash'))
 
-            c.unallocated_cash = sum(r.company_currency_id.round(r.unallocated_cash * r.exchange_rate) * (-1 if r.recovery_type == 'cash_reverse' else 1)
+            c.unallocated_cash = sum(r._cash_company_split()['unallocated'] * (-1 if r.recovery_type == 'cash_reverse' else 1)
 
                 for r in posted if (r.recovery_type or '').startswith('cash'))
 
@@ -731,7 +731,7 @@ class RecoveryLineExtended(models.Model):
 
             l.ledger_cost = l.quantity * l.unit_cost * sign if posted else 0
 
-            l.ledger_cash_allocation = l.company_currency_id.round(l.cash_amount * l.recovery_id.exchange_rate) * sign if posted else 0
+            l.ledger_cash_allocation = l.recovery_id._cash_company_split()['lines'][l.id] * sign if posted else 0
 
 
 
@@ -795,7 +795,7 @@ class RecoveryReporting(models.Model):
 
             r.ledger_net_cash = r.ledger_gross_cash - r.ledger_cash_reversal
 
-            r.ledger_unallocated_cash = r.company_currency_id.round(r.unallocated_cash * r.exchange_rate) * sign if posted and cash else 0
+            r.ledger_unallocated_cash = r._cash_company_split()['unallocated'] * sign if posted and cash else 0
 
             r.ledger_inventory_units = r.units * sign if posted and not cash else 0
 

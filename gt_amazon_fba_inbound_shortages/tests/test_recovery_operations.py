@@ -513,3 +513,19 @@ class TestRecoveryOperations(FbaCase):
         draft.action_cancel_recovery()
         self.decision(c,'recovered').action_execute()
         self.assertEqual(c.recovery_resolution,'recovered')
+
+
+    def test_foreign_cash_allocation_residual_is_not_duplicated(self):
+        from datetime import timedelta
+        c=self.submitted();cur=self.env['res.currency'].create({'name':'XZR','symbol':'SYNTHETIC','rounding':0.01})
+        for currency,rate in [(cur,2),(c.currency_id,1)]:
+            self.env['res.currency.rate'].create({'currency_id':currency.id,'company_id':c.company_id.id,'name':fields.Date.today()-timedelta(days=1),'rate':rate})
+        p=self.recovery(c,qty=1,amount=0.02)
+        p.write({'currency_id':cur.id});p.line_ids.write({'cash_amount':0.01})
+        self.post(p)
+        self.assertEqual((p.company_amount,p.line_ids.ledger_cash_allocation,c.unallocated_cash),(0.01,0.01,0))
+        self.decision(c,'allocate',payment_id=p.id,identity=c.line_ids.identity,quantity=1,cash_amount=0.01,external_reference='SYNTHETIC-FX-RESIDUAL').action_execute()
+        split=p._cash_company_split()
+        self.assertAlmostEqual(sum(split['lines'].values())+sum(split['allocations'].values()),p.company_amount)
+        self.assertEqual((c.actual_net_cash,c.unallocated_cash,c.total_recovered_units),(0.01,0,2))
+        self.assertAlmostEqual(c.cash_variance,-9.99)

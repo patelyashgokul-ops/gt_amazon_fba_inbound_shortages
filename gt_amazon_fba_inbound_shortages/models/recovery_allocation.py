@@ -74,7 +74,7 @@ class ClaimAllocations(models.Model):
             for a in c.cash_allocation_ids:
                 sign = -1 if a.original_id else 1
                 basis = next(s['unit_cost'] for s in c.submitted_revision_id.snapshot['lines'] if s['identity'] == a.identity)
-                value = c.currency_id.round(a.cash_amount * a.payment_id.exchange_rate)
+                value = a.payment_id._cash_company_split()['allocations'][a.id]
                 c.unallocated_cash -= sign * value
                 if a.quantity and a.cash_amount:
                     c.cash_variance_available = True
@@ -208,7 +208,7 @@ class RecoveryReviewSeparation(models.Model):
                 r.ledger_cash_units += sum(a.quantity * (-1 if a.original_id else 1) for a in allocations)
                 basis = {a['identity']: a['unit_cost'] for a in r.claim_id._effective_baseline()}
                 r.ledger_cost_equivalent += sum(a.quantity * basis[a.identity] * (-1 if a.original_id else 1) for a in allocations)
-                r.ledger_unallocated_cash -= sum(r.company_currency_id.round(a.cash_amount * r.exchange_rate) * (-1 if a.original_id else 1)
+                r.ledger_unallocated_cash -= sum(r._cash_company_split()['allocations'][a.id] * (-1 if a.original_id else 1)
                     for a in r.claim_id.cash_allocation_ids if a.payment_id == r)
 
 class RecoveryBaselineMetrics(models.Model):
@@ -229,9 +229,9 @@ class RecoveryBaselineMetrics(models.Model):
             c.unclaimed_shortage_units = sum(s['original_shortage'] - min(s['original_shortage'],s['approved_qty']) for s in c._effective_baseline()) if c.submitted_revision_id else c.original_shortage
             posted = c.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
             c.reversed_recovery_units = sum(r.units for r in posted if r.recovery_type.endswith('reverse'))
-            c.quantity_unverified_cash = sum(r.company_currency_id.round((r.unallocated_cash + sum(l.cash_amount for l in r.line_ids if not l.quantity)) * r.exchange_rate)
+            c.quantity_unverified_cash = sum((r._cash_company_split()['unallocated'] + sum(r._cash_company_split()['lines'][l.id] for l in r.line_ids if not l.quantity))
                 * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if r.recovery_type.startswith('cash'))
-            c.quantity_unverified_cash -= sum(c.currency_id.round(a.cash_amount * a.payment_id.exchange_rate) * (-1 if a.original_id else 1)
+            c.quantity_unverified_cash -= sum(a.payment_id._cash_company_split()['allocations'][a.id] * (-1 if a.original_id else 1)
                 for a in c.cash_allocation_ids if a.quantity)
 
 
@@ -325,8 +325,8 @@ class AllocatedCashVariance(models.Model):
                 for line in payment.line_ids:
                     reversed_lines = reversals.line_ids.filtered(lambda a: a.original_line_id == line)
                     qty = line.quantity - sum(reversed_lines.mapped('quantity'))
-                    amount = c.currency_id.round(line.cash_amount * payment.exchange_rate) - sum(
-                        c.currency_id.round(a.cash_amount * a.recovery_id.exchange_rate) for a in reversed_lines)
+                    amount = payment._cash_company_split()['lines'][line.id] - sum(
+                        a.recovery_id._cash_company_split()['lines'][a.id] for a in reversed_lines)
                     if qty > 0 and line.cash_amount:
                         variance += amount - qty * line.unit_cost
                         available = True
@@ -334,8 +334,8 @@ class AllocatedCashVariance(models.Model):
             for allocation in c.cash_allocation_ids.filtered(lambda a: not a.original_id and a.payment_id not in unknown_payments):
                 corrections = c.cash_allocation_ids.filtered(lambda a: a.original_id == allocation)
                 qty = allocation.quantity - sum(corrections.mapped('quantity'))
-                amount = c.currency_id.round(allocation.cash_amount * allocation.payment_id.exchange_rate) - sum(
-                    c.currency_id.round(a.cash_amount * a.payment_id.exchange_rate) for a in corrections)
+                amount = allocation.payment_id._cash_company_split()['allocations'][allocation.id] - sum(
+                    a.payment_id._cash_company_split()['allocations'][a.id] for a in corrections)
                 if qty > 0 and allocation.cash_amount:
                     variance += amount - qty * basis[allocation.identity]
                     available = True

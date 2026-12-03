@@ -238,6 +238,26 @@ class Recovery(models.Model):
 
 
 
+    def _cash_company_split(self):
+        """Cumulative rounding assigns residuals once, in immutable allocation order."""
+        self.ensure_one()
+        rounded = self.company_currency_id.round
+        cumulative = previous = 0
+        lines, allocations = {}, {}
+        for line in self.line_ids.sorted('id'):
+            cumulative += line.cash_amount
+            converted = rounded(cumulative * self.exchange_rate)
+            lines[line.id] = converted - previous
+            previous = converted
+        unallocated = self.company_amount - previous
+        for allocation in self.claim_id.cash_allocation_ids.filtered(lambda a:a.payment_id == self).sorted('id'):
+            sign = -1 if allocation.original_id else 1
+            cumulative += sign * allocation.cash_amount
+            converted = rounded(cumulative * self.exchange_rate)
+            allocations[allocation.id] = sign * (converted - previous)
+            previous = converted
+        return {'lines':lines,'allocations':allocations,'unallocated':unallocated}
+
     def _event(self, kind):
 
         for r in self:

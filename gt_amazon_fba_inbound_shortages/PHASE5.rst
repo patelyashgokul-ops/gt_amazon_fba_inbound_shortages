@@ -148,6 +148,8 @@ negative remaining quantity to zero. Empty denominators produce zero percent.
 Currency and reporting scope
 ----------------------------
 
+Company-currency allocation residuals use cumulative rounding in immutable
+allocation order, so the payment is converted once without duplicating cents.
 Original amount, currency, conversion date, rate, source and company amount
 are retained. Configure genuine dated company currency rates before posting
 foreign cash. A missing dated rate blocks posting; no implicit 1:1 valuation
@@ -196,7 +198,7 @@ status for the deployment. No scheduled task posts recovery or submits claims.
 
 Runtime requirements: Community stock/mail and their standard dependencies,
 configured PostgreSQL, and the existing PDF-rendering executable for claim
-PDFs. Local verification used Python 3.13, PostgreSQL, Edge headless and Node
+PDFs. Local verification used Python 3.14.6, PostgreSQL, Edge headless and Node
 for JavaScript syntax validation. Browser and Node are development test tools,
 not additional addon runtime dependencies. No Accounting or Enterprise addon
 is required. The addon declares OPL-1; stock/mail declare LGPL-3 in the inspected
