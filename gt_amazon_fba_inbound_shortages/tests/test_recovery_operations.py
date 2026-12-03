@@ -406,3 +406,18 @@ class TestRecoveryOperations(FbaCase):
         self.post(quantity)
         self.assertEqual((c.actual_net_cash,c.total_recovered_units,c.unresolved_units),(4,1,1))
         self.assertFalse(c.cash_variance_available)
+    def test_stored_recompute_respects_record_company(self):
+        primary=self.company
+        other=self.other
+        account=self.make_account('SYNTHETIC second-company recovery',company=other,warehouse=self.other_warehouse)
+        mapping=self.make_mapping(self.product,'SYNTHETIC-OTHER-SKU','SYNTHETIC-OTHER-FNSKU',account=account)
+        self.company=other;self.account=account;self.warehouse=self.other_warehouse;self.mapping=mapping
+        self.menv=self.menv.with_company(other)
+        self.product.with_company(other).standard_price=5
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        self.profile=self.menv['gt.fba.import.profile'].create({'name':'SYNTHETIC other-company receipt','company_id':other.id})
+        c=self.submitted()
+        system_record=c.sudo().with_context(allowed_company_ids=[primary.id])
+        system_record.env.add_to_compute(system_record._fields['effective_submitted_units'],system_record)
+        system_record._recompute_recordset()
+        self.assertEqual((system_record.effective_submitted_units,system_record.unresolved_cost),(2,10))
