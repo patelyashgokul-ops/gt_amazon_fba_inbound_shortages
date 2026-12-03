@@ -421,3 +421,46 @@ class TestRecoveryOperations(FbaCase):
         system_record.env.add_to_compute(system_record._fields['effective_submitted_units'],system_record)
         system_record._recompute_recordset()
         self.assertEqual((system_record.effective_submitted_units,system_record.unresolved_cost),(2,10))
+
+
+    def test_cumulative_source_pool_and_stale_authorization(self):
+        c = self.submitted()
+        self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
+        a = c.recovery_review_ids
+        self.batch(qty=9,asof='2026-11-03 12:00:00').action_apply()
+        b = c.recovery_review_ids - a
+        self.assertEqual(len(b),1)
+        transactions=[]
+        for i,review in enumerate((a,b)):
+            self.decision(c,'conflict',review_id=review.id,allocation_authorized=True).action_execute()
+            r=self.recovery(c,kind='found',amount=0,ref='SYNTHETIC-SOURCE-%s' % i)
+            r.line_ids.write({'receipt_id':review.receipt_id.id,'review_id':review.id})
+            r.action_submit_for_verification();r.action_verify_recovery()
+            transactions.append(r)
+        transactions[0].action_post_recovery()
+        self.assertEqual(c.total_recovered_units,1)
+        self.assert_blocked(UserError,transactions[1].action_post_recovery)
+        self.decision(c,'conflict',review_id=b.id,allocation_authorized=True).action_execute()
+        self.assertEqual(b.source_remaining_units,0)
+        self.assert_blocked(ValidationError,transactions[1].action_post_recovery)
+        self.assertEqual(c.unresolved_units,1)
+
+    def test_cash_changes_require_receipt_reauthorization_and_correction(self):
+        c=self.submitted()
+        self.batch(qty=9,asof='2026-11-02 12:00:00').action_apply()
+        review=c.recovery_review_ids
+        self.decision(c,'conflict',review_id=review.id,allocation_authorized=True).action_execute()
+        r=self.recovery(c,kind='found',amount=0,ref='SYNTHETIC-STALE-SOURCE')
+        r.line_ids.write({'receipt_id':review.receipt_id.id,'review_id':review.id})
+        r.action_submit_for_verification();r.action_verify_recovery()
+        self.post(self.recovery(c,ref='SYNTHETIC-INDEPENDENT-CASH'))
+        self.assert_blocked(UserError,r.action_post_recovery)
+        correction=self.decision(c,'recovery_correction',recovery_id=r.id)
+        self.assert_blocked(AccessError,lambda:correction.with_user(self.operator).action_execute())
+        correction.action_execute()
+        self.assertEqual((r.state,r.reviewed_by.id),('draft',False))
+        self.assertTrue(r.event_ids.filtered(lambda e:e.kind=='returned_for_correction'))
+        self.decision(c,'conflict',review_id=review.id,allocation_authorized=True).action_execute()
+        self.post(r)
+        self.assertEqual(c.total_recovered_units,2)
+        self.assert_blocked(ValidationError,self.decision(c,'recovery_correction',recovery_id=r.id).action_execute)

@@ -42,6 +42,13 @@ class RecoveryReview(models.Model):
 
     observed_received = fields.Float()
 
+    allocation_fingerprint = fields.Char(readonly=True)
+    source_remaining_units = fields.Float(compute='_source_remaining')
+
+    def _source_remaining(self):
+        for review in self:
+            review.source_remaining_units = review.claim_id._receipt_pool(review.identity, review.observed_received) if review.kind in ('candidate','overlap') else 0
+
     candidate_units = fields.Float()
 
     overlap_units = fields.Float()
@@ -1141,3 +1148,41 @@ class ReceiptAllocationCapacity(models.Model):
             for r in self.recovery_ids.filtered(lambda r: r.state in ('posted','fully_reversed') and r.recovery_type in ('found','inventory_reverse'))
             for l in r.line_ids if l.identity == identity and (l.receipt_id or l.original_line_id.receipt_id))
         return ceiling - attributed
+
+
+class UnpostedRecoveryCorrection(models.Model):
+    _inherit = 'gt.fba.recovery'
+
+    def action_request_correction(self):
+        manager(self.env)
+        self.ensure_one()
+        self._allowed_company()
+        action = self.claim_id._resolution_wizard('recovery_correction')
+        action['context']['default_recovery_id'] = self.id
+        return action
+
+
+class RecoveryCorrectionDecision(models.TransientModel):
+    _inherit = 'gt.fba.resolution.wizard'
+    operation = fields.Selection(selection_add=[('recovery_correction','Return Unposted Recovery for Correction')], ondelete={'recovery_correction':'cascade'})
+    recovery_id = fields.Many2one('gt.fba.recovery', check_company=True)
+
+    def action_execute(self):
+        self.ensure_one()
+        if self.operation != 'recovery_correction':
+            return super().action_execute()
+        manager(self.env)
+        self._allowed_company()
+        c, r = self.claim_id, self.recovery_id
+        c._lock()
+        if self.company_id != c.company_id or r.claim_id != c or r.state not in ('pending','verified','cancelled') or r.posted_at or not self.reason.strip():
+            raise ValidationError(_('Select an unposted transaction in this claim and document the correction.'))
+        self.env['gt.fba.recovery.event']._insert({'company_id':c.company_id.id,'claim_id':c.id,'recovery_id':r.id,
+            'kind':'returned_for_correction','user_id':self.env.uid,'event_date':fields.Datetime.now(),
+            'reason':self.reason,'source_reference':r.external_reference,'evidence_ids':[Command.set(r.evidence_ids.ids)],
+            'previous_values':{'state':r.state,'reviewed_by':r.reviewed_by.id,'reviewed_at':str(r.reviewed_at),
+                'amount':r.amount,'lines':[(l.identity,l.quantity,l.cash_amount) for l in r.line_ids]},
+            'resulting_values':{'state':'draft'}})
+        r._put({'state':'draft','reviewed_by':False,'reviewed_at':False})
+        c._close_recovery_activity('recovery-%s' % r.id)
+        return {'type':'ir.actions.act_window_close'}

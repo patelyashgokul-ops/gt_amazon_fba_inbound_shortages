@@ -137,10 +137,11 @@ class AllocationWizard(models.TransientModel):
             if any(effective[key] < recovered[key]['recovered'] for key in effective):
                 raise ValidationError(_('Amendment cannot reduce quantities below existing verified recovery.'))
             snapshot = dict(c.submitted_revision_id.snapshot)
-            snapshot['lines'] = [dict(s, approved_qty=effective[s['identity']]) for s in snapshot['lines']]
+            snapshot['lines'] = [dict(s, approved_qty=effective[s['identity']], cost_basis=effective[s['identity']]*s['unit_cost']) for s in snapshot['lines']]
             snapshot.update(amendment_mode=self.amendment_mode, amendment_reference=self.external_reference, original_submitted_revision=c.submitted_revision_id.id)
             qty = sum(effective.values())
             cost = sum(s['approved_qty'] * s['unit_cost'] for s in snapshot['lines'])
+            snapshot.update(approved_qty=qty, cost_basis=cost)
             rev = self.env['gt.fba.claim.revision']._insert({'company_id': c.company_id.id, 'claim_id': c.id,
                 'number': max(c.revision_ids.mapped('number')) + 1, 'previous_id': c.revision_ids.sorted('number')[-1].id,
                 'reconciliation_id': c.reconciliation_id.id, 'receipt_id': c.receipt_id.id, 'snapshot': snapshot,
