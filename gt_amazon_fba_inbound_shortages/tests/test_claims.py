@@ -90,6 +90,38 @@ class TestClaims(FbaCase):
         with self.assertRaises(error), self.env.cr.savepoint():
             call()
 
+    def test_release_native_inline_edits_retain_child_guards(self):
+        c=self.prepare();self.configure(c)
+        line=c.line_ids
+        c.write({'line_ids':[Command.update(line.id,{'approved_qty':1})]})
+        self.assertEqual(line.approved_qty,1)
+        self.assert_blocked(AccessError,lambda:c.with_user(self.operator).write({
+            'line_ids':[Command.update(line.id,{'approved_qty':2})]}))
+        self.assert_blocked(AccessError,lambda:c.write({'line_ids':[Command.update(line.id,{'unit_cost':999})]}))
+        evidence=self.evidence(c);evidence.action_verify_evidence()
+        req=c.checklist_ids.filtered(lambda r:r.category=='ownership')
+        c.write({'checklist_ids':[Command.update(req.id,{'evidence_ids':[Command.set(evidence.ids)]})]})
+        req.action_verify_requirement();self.assertEqual(req.status,'verified')
+        self.assert_blocked(AccessError,lambda:c.with_user(self.auditor).write({
+            'line_ids':[Command.update(line.id,{'proposed_qty':1})]}))
+        for command in (Command.clear(),Command.set(line.ids),Command.link(line.id),
+                        Command.unlink(line.id),Command.delete(line.id),Command.create({'approved_qty':1})):
+            self.assert_blocked(AccessError,lambda command=command:c.write({'line_ids':[command]}))
+        line.write({'approved_qty':2});self.complete(c);c.action_submit_for_review();c.action_approve_claim()
+        self.assert_blocked(UserError,lambda:c.write({'line_ids':[Command.update(line.id,{'approved_qty':1})]}))
+        self.assertEqual(c.revision_id.approved_qty,2)
+
+    def test_release_inline_ownership_and_atomic_rollback(self):
+        c=self.prepare();self.configure(c);line=c.line_ids;req=c.checklist_ids[:1]
+        with self.assertRaises(AccessError):
+            c.write({'line_ids':[Command.update(line.id,{'proposed_qty':1})],
+                'checklist_ids':[Command.update(req.id,{'status':'verified'})]})
+        line.invalidate_recordset();self.assertEqual(line.proposed_qty,2)
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        other=self.prepare()
+        self.assert_blocked(AccessError,lambda:c.write({'line_ids':[Command.update(other.line_ids.id,{'approved_qty':1})]}))
+        self.assertEqual(other.line_ids.claim_id,other);self.assertEqual(c.line_ids,line)
+
     def test_T01_T05_T07_creation_idempotent_identity(self):
         c = self.prepare()
         self.assertEqual(c.id, self.s.action_prepare_claim()['res_id'])
