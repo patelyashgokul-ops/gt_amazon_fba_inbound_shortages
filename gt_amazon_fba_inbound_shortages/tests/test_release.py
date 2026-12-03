@@ -132,7 +132,8 @@ class TestRelease(TestRecoveryDemo, HttpCase):
                    ('08_receipt_import_wizard',wizard),('10_receipt_snapshot_history',c.receipt_id),
                    ('11_sku_reconciliation',c.reconciliation_id),('13_claim_form',c),
                    ('15_evidence_documents',c.evidence_ids[0]),('16_deadline_tracking',c.policy_id),
-                   ('21_recovery_register',cash)]
+                   ('14_evidence_checklist',c),('17_claim_approval',c),('19_evidence_zip_export',c),
+                   ('20_amazon_case_tracking',c),('21_recovery_register',cash)]
         for prefix,record in targets:
             action = record if record._name == 'ir.actions.client' else self.env['ir.actions.act_window'].create({
                 'name':'SYNTHETIC QA '+prefix,'res_model':record._name,'res_id':record.id,'view_mode':'form'})
@@ -145,10 +146,21 @@ class TestRelease(TestRecoveryDemo, HttpCase):
                             if(!document.querySelector('.o_loading_indicator:not(.o_hidden)'))break;
                             await new Promise(r=>setTimeout(r,100));
                         }
+                        const title=TAB_TITLE;
+                        if(title){
+                            const tab=Array.from(document.querySelectorAll('.o_notebook .nav-link')).find(e=>e.textContent.trim()===title);
+                            if(!tab)throw new Error('Missing notebook tab '+title);
+                            tab.click();await new Promise(r=>setTimeout(r,900));
+                            document.querySelector('.o_notebook').scrollIntoView({block:'start'});
+                            await new Promise(r=>setTimeout(r,200));
+                        }
                         console.log('test successful');return;
                     }await new Promise(r=>setTimeout(r,200));
                 }throw new Error('Form did not load');
             })();'''
+            title={'14_evidence_checklist':'Evidence Checklist','17_claim_approval':'Claim Revisions',
+                   '19_evidence_zip_export':'Export History','20_amazon_case_tracking':'Amazon Case'}.get(prefix,'')
+            code=code.replace('TAB_TITLE',json.dumps(title))
             original = ChromeBrowser._wait_code_ok
             def capture(browser,*args,**kwargs):
                 result = original(browser,*args,**kwargs)
