@@ -34,7 +34,7 @@ class Recovery(models.Model):
 
 
 
-    name = fields.Char(readonly=True, required=True, copy=False)
+    name = fields.Char(readonly=True, required=True, copy=False, default='New')
 
     claim_id = fields.Many2one('gt.fba.claim', required=True, check_company=True, ondelete='restrict', index=True)
 

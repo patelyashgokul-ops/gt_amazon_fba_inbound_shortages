@@ -412,7 +412,7 @@ class TestRecoveryOperations(FbaCase):
         account=self.make_account('SYNTHETIC second-company recovery',company=other,warehouse=self.other_warehouse)
         mapping=self.make_mapping(self.product,'SYNTHETIC-OTHER-SKU','SYNTHETIC-OTHER-FNSKU',account=account)
         self.company=other;self.account=account;self.warehouse=self.other_warehouse;self.mapping=mapping
-        self.menv=self.menv.with_company(other)
+        self.menv=self.menv['gt.fba.claim'].with_company(other).env
         self.product.with_company(other).standard_price=5
         self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
         self.profile=self.menv['gt.fba.import.profile'].create({'name':'SYNTHETIC other-company receipt','company_id':other.id})

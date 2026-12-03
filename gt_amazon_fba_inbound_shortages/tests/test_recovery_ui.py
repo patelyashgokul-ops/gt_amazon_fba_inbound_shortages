@@ -154,6 +154,9 @@ class TestRecoveryUI(FbaCase, HttpCase):
           tab.click();await wait(()=>document.querySelector('.o_field_widget[name="external_reference"] input'));
           fill('external_reference','SYNTHETIC-OPERATOR-UI');fill('source','SYNTHETIC payment source entered in the real operator form, no unit evidence.');
           const save=await wait(()=>document.querySelector('.o_form_button_save'));save.click();
+          await new Promise(r=>setTimeout(r,250));
+          await wait(()=>document.querySelector('.o_field_widget[name="name"]')?.textContent.includes('FBA-RCV-'));
+          if(document.querySelector('.o_field_invalid'))throw new Error('Required field validation blocked draft preparation');
           await wait(()=>Array.from(document.querySelectorAll('button[name="action_submit_for_verification"]')).find(e=>e.offsetParent!==null));
           await new Promise(r=>setTimeout(r,500));
           if(document.querySelector('.o_error_dialog'))throw new Error(document.body.innerText);
