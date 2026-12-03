@@ -589,6 +589,8 @@ class Resolution(models.Model):
             if set(vals) - {'line_id', 'company_id', 'product_id', 'reason', 'shipment_line_id'}:
                 raise AccessError(_('Resolution approval fields are controlled.'))
             line = self.env['gt.fba.import.line'].browse(vals.get('line_id'))
+            if not line.exists():
+                raise ValidationError(_('Choose an existing source receipt row before proposing an identity.'))
             line.check_access('read')
             line.batch_id._guard()
             if vals.get('company_id', line.company_id.id) != line.company_id.id:

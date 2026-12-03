@@ -37,6 +37,9 @@
     <field name="model">gt.fba.import.resolution</field>
     <field name="inherit_id" ref="receipt_resolution_form"/>
     <field name="arch" type="xml">
+      <xpath expr="//field[@name='line_id']" position="attributes">
+        <attribute name="force_save">1</attribute>
+      </xpath>
       <xpath expr="//field[@name='product_id']" position="after">
         <field name="shipment_id" invisible="1"/>
         <field name="shipment_line_id" readonly="state != 'proposed'" domain="[('shipment_id','=',shipment_id),('product_id','=',product_id)]" options="{'no_create':True}"/>
