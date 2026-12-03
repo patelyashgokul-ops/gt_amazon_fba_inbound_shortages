@@ -174,6 +174,10 @@ class AllocationWizard(models.TransientModel):
                     raise ValidationError(_('Allocation correction exceeds original dimensions.'))
             self.env['gt.fba.cash.allocation']._insert(dict(common, payment_id=p.id, original_id=original.id if original else False,
                 identity=self.identity, quantity=self.quantity, cash_amount=self.cash_amount))
+            p.invalidate_recordset()
+            if p.reversal_ids.filtered(lambda r: r.state == 'posted') and not p.effective_units and p.currency_id.is_zero(p.effective_amount):
+                p._put({'state': 'fully_reversed'})
+                p._event('full_reversal')
             if c.recovery_resolution in ('recovered', 'unrecovered'):
                 c._put({'recovery_resolution': 'review'})
             c._recovery_audit('cash_allocation_correction' if original else 'cash_allocated', self.reason, p)

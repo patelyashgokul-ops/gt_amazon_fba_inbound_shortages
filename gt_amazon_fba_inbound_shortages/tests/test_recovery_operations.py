@@ -121,6 +121,8 @@ class TestRecoveryOperations(FbaCase):
         self.decision(c, 'allocate', payment_id=payment.id, identity=c.line_ids.identity,
             quantity=1, cash_amount=7, external_reference='SYNTHETIC-ALLOCATION-1').action_execute()
         self.assertEqual((c.actual_net_cash, c.total_recovered_units, c.unallocated_cash), (20, 1, 13))
+        payment.invalidate_recordset()
+        self.assertEqual((payment.ledger_cash_units,payment.effective_units,payment.ledger_cost_equivalent),(1,1,5))
         self.assert_blocked(ValidationError, self.decision(c, 'allocate', payment_id=payment.id,
             identity=c.line_ids.identity, quantity=1, cash_amount=14, external_reference='SYNTHETIC-OVER-ALLOCATE').action_execute)
         self.decision(c, 'amendment', amendment_mode='replace', quantity_map=json.dumps({c.line_ids.identity: 3}),
