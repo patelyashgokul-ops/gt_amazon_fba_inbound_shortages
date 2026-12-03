@@ -137,7 +137,7 @@
     step('Resolve an unknown SKU using an explicit frozen dispatch identity');
     await tab('SKU Exceptions');await click('action_propose');await relation('product_id',f.product);
     await relation('shipment_line_id',sku);await input('reason','SYNTHETIC reviewed alias from source document against exact dispatch SKU');
-    await save();await click('action_approve');
+    await click('action_approve');
     await open('gt.fba.shipment',shipmentId);await click('action_receipt_imports');
     (await wait(()=>all('.o_data_row')[0],'source import row')).click();await pause(300);
     await tab('Audit History');await input('review_reason','SYNTHETIC manager reviewed source timestamp and resolved alias');
