@@ -492,3 +492,28 @@ class ClaimSkuDisplay(models.Model):
         for line in self:
             line.display_name = '%s | %s | %s' % (line.merchant_sku, line.fnsku or 'No FNSKU', line.product_id.display_name)
 
+
+class RecoveryPreparation(models.Model):
+    _inherit = 'gt.fba.recovery'
+
+    @api.model
+    def prepare_recovery_transaction(self, values):
+        """Idempotent preparation service; direct create still enforces DB uniqueness."""
+        operator(self.env)
+        allowed = {'claim_id','company_id','recovery_type','recovery_date','external_reference','source','notes','currency_id','amount','evidence_ids','line_ids','user_id','reversal_of_id','reversal_reason','external_transaction_date','amazon_reason','allocation_basis'}
+        if not isinstance(values, dict) or set(values) - allowed or not values.get('claim_id'):
+            raise ValidationError(_('Provide only supported recovery preparation facts.'))
+        c = self.env['gt.fba.claim'].browse(values['claim_id'])
+        c._lock()
+        reference = (values.get('external_reference') or '').strip()
+        if not reference or values.get('company_id', c.company_id.id) != c.company_id.id:
+            raise ValidationError(_('A stable reference in the claim company is required.'))
+        existing = self.search([('company_id','=',c.company_id.id),('account_id','=',c.account_id.id),('external_reference','=',reference)], limit=1)
+        if existing:
+            if existing.claim_id != c:
+                raise ValidationError(_('This payment belongs to another claim. Multi-claim payment duplication is prohibited.'))
+            existing._event('duplicate_detected')
+            c._activity('duplicate-payment-%s' % existing.id, 'Duplicate transaction reference encountered. Review the existing recovery; no additional cash or units were recorded.')
+            return {'id': existing.id, 'duplicate': True}
+        record = self.create(dict(values, external_reference=reference))
+        return {'id': record.id, 'duplicate': False}

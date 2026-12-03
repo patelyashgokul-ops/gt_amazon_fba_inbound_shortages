@@ -266,3 +266,15 @@ class TestRecoveryOperations(FbaCase):
         self.assertEqual(r.line_ids.unit_cost,5)
         self.post(r)
         self.assertEqual(c.total_recovered_units,1)
+    def test_idempotent_preparation_duplicate_audit(self):
+        c = self.submitted()
+        values = {'claim_id':c.id, 'recovery_type':'cash', 'amount':20, 'external_reference':'SYNTHETIC-IDEMPOTENT',
+            'source':'SYNTHETIC source document payment identity', 'evidence_ids':[Command.set(c.evidence_ids.ids)]}
+        model = self.menv['gt.fba.recovery']
+        first = model.prepare_recovery_transaction(values)
+        self.post(model.browse(first['id']))
+        second = model.prepare_recovery_transaction(values)
+        self.assertEqual(first['id'], second['id'])
+        self.assertTrue(second['duplicate'])
+        self.assertEqual(c.actual_net_cash,20)
+        self.assertEqual(len(model.browse(first['id']).event_ids.filtered(lambda e:e.kind=='duplicate_detected')),1)
