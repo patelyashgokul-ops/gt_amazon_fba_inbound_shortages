@@ -4,6 +4,7 @@ Prepare one consolidated claim from the shipment's current reviewed shortage
 scope. Proposed/approved units cannot exceed reviewed shortages. Document
 excluded quantities. Receiving-in-progress or incomplete observations are not
 automatically verified loss.
+Assign an authorized FBA Manager on the claim before Submit for Review.
 
 Managers must verify the current applicable Seller Central policy, source,
 effective period, marketplace, claim category, eligibility conditions, date
