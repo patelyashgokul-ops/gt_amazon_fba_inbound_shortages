@@ -27,7 +27,7 @@ class TestCustomerWorkflow(FbaCase, HttpCase):
             'destination':self.env.ref('stock.stock_location_customers').display_name,
             'company':self.company.name,'currency':self.company.currency_id.name,'product':self.product.name,
             'manager':self.manager.name}
-        code=(Path(__file__).parent/'customer_workflow.js').read_text().replace('__FIXTURES__',json.dumps(values))
+        code=(Path(__file__).parent/'customer_workflow.js').read_text(encoding='utf-8').replace('__FIXTURES__',json.dumps(values))
         original=ChromeBrowser._wait_code_ok
         def capture(browser,*args,**kwargs):
             result=original(browser,*args,**kwargs)

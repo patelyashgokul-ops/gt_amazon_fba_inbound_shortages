@@ -50,6 +50,8 @@
     };
     const click = async (name,root=scope()) => {
         (await wait(()=>all('button[name="'+name+'"]',root)[0],'button '+name)).click(); await pause(450);
+        const error=document.querySelector('.o_error_dialog');
+        if(error)throw new Error('Action '+name+': '+error.innerText);
     };
     const tab = async name => {
         (await wait(()=>all('.o_notebook .nav-link',scope()).find(e=>e.textContent.trim()===name),'tab '+name)).click();await pause(200);
@@ -150,6 +152,7 @@
     await input('marketplace_identifier','SYNTHETIC-US-UI');await relation('account_id',account);
     await input('revision','UI-QA-1');await input('effective_start','01/01/2026');
     await input('source_reference','SYNTHETIC customer test policy only; no official Amazon policy represented');
+    await input('source_url','https://example.invalid/synthetic-customer-policy');
     await select('anchor_type','dispatch');await input('latest_offset',90);
     row=await addRow('requirement_ids');await input('name','SYNTHETIC required ownership document',row);
     await select('category','ownership',row);await save();await click('action_verify_policy');
