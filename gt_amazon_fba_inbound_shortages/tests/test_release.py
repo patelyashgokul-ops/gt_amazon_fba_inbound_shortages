@@ -12,6 +12,7 @@ from unittest.mock import patch
 import zipfile
 
 from odoo import Command, fields
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, ChromeBrowser, new_test_user
 from odoo.tools.binary import BinaryBytes
@@ -203,3 +204,57 @@ class TestRelease(TestRecoveryDemo, HttpCase):
                 'dashboard_authorized':allowed,'frozen_mutation_rejected':True,
                 'private_rpc_rejected':True,'package_http_status':downloaded.status_code})
         self._save('security','rpc_roles.json',json.dumps(observations,indent=2).encode())
+
+    def test_release_two_company_complete_ledgers(self):
+        a,_cash_a = self.combined()
+        company_a = self.company
+        company_b = self.other
+        company_b.currency_id = self.env.ref('base.EUR')
+        self.company = company_b
+        self.warehouse = self.other_warehouse
+        self.account = self.make_account('SYNTHETIC second-company seller',company=company_b,warehouse=self.warehouse)
+        self.menv = self.menv.with_company(company_b)
+        self.s = self.shipment(amazon_shipment_id='SYNTHETIC-COMPANY-B')
+        self.maps=[];self.products=[]
+        for i,(quantity,cost) in enumerate(((200,5),(150,8),(150,12)),1):
+            product=self.env['product.product'].with_company(company_b).create({
+                'name':'SYNTHETIC Company B product %s'%i,'company_id':company_b.id,'standard_price':cost})
+            mapping=self.make_mapping(product,'SKU-%03d'%i,'FNSKU-%03d'%i,account=self.account)
+            line=self.line(self.s,quantity,mapping=mapping);self.pack(line,identifier='SYNTHETIC-B-%s'%i)
+            self.maps.append(mapping);self.products.append(product)
+        self.approve(self.s);self.s.action_prepare_dispatch();self.s.action_freeze_dispatch()
+        self.profile=self.menv['gt.fba.import.profile'].create({'company_id':company_b.id,'name':'SYNTHETIC company B normalized'})
+        b,_cash_b=self.combined()
+        self.assertEqual(set(a.line_ids.mapped('merchant_sku')),set(b.line_ids.mapped('merchant_sku')))
+        self.assertEqual((a.currency_id.name,b.currency_id.name),('USD','EUR'))
+        restricted=new_test_user(self.env,login='fba_release_company_a',
+            groups='gt_amazon_fba_inbound_shortages.group_manager',company_id=company_a.id,
+            company_ids=[Command.set(company_a.ids)])
+        only_a=self.env(user=restricted,context={'allowed_company_ids':[company_a.id]})
+        visible=only_a['gt.fba.claim'].search([('id','in',[a.id,b.id])])
+        self.assertEqual(visible.ids,a.ids)
+        for record,fields_to_read in [(b,['name','actual_net_cash']),
+            (b.line_ids,['identity']), (b.recovery_ids,['amount']),
+            (b.evidence_ids,['checksum']), (b.evidence_ids[0].attachment_id,['raw'])]:
+            self.assert_blocked(AccessError,lambda record=record,fields_to_read=fields_to_read:
+                record.with_env(only_a).read(fields_to_read))
+        self.assert_blocked(AccessError,lambda:only_a['gt.fba.dashboard'].dashboard_data({'company_id':company_b.id}))
+        self.assert_blocked(AccessError,lambda:only_a['ir.actions.report']._render_qweb_html(
+            'gt_amazon_fba_inbound_shortages.report_claim_summary',b.submitted_revision_id.ids))
+        observed=[]
+        for claim in (a,b):
+            data=self.menv['gt.fba.dashboard'].dashboard_data({'company_id':claim.company_id.id,'account_id':claim.account_id.id})
+            cards={row['key']:row['value'] for row in data['cards']}
+            self.assertEqual((cards['total_recovered_units'],cards['unresolved_units'],cards['ledger_net_cash']),(25,5,110))
+            observed.append({'company':claim.company_id.id,'currency':data['currency'],
+                'claim':claim.id,'recovered':cards['total_recovered_units'],'cash':cards['ledger_net_cash']})
+        self.assert_blocked(UserError,lambda:self.menv['gt.fba.claim']._read_group(
+            [('id','in',[a.id,b.id])],[],['unresolved_cost:sum']))
+        self.authenticate(restricted.login,restricted.login)
+        for claim,allowed in ((a,True),(b,False)):
+            export=claim.export_ids.filtered(lambda e:e.export_type=='zip' and e.status=='success')
+            response=self.url_open('/web/content/%s?download=true'%export.attachment_id.id)
+            self.assertEqual(response.status_code==200,allowed)
+        self._save('multi_company','two_complete_ledgers.json',json.dumps({'synthetic':True,'ledgers':observed,
+            'same_sku_strings':True,'cross_company_read_report_export_rejected':True,
+            'mixed_currency_monetary_aggregate_rejected':True},indent=2).encode())
