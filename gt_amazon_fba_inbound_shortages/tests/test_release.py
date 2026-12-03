@@ -7,11 +7,12 @@ import hashlib
 import io
 import json
 from pathlib import Path, PurePosixPath
+from unittest.mock import patch
 import zipfile
 
 from odoo import Command, fields
 from odoo.tests import tagged
-from odoo.tests.common import HttpCase
+from odoo.tests.common import HttpCase, ChromeBrowser
 from .test_recovery_demo import TestRecoveryDemo
 from .test_claims import TestClaims
 
@@ -105,3 +106,29 @@ class TestRelease(TestRecoveryDemo, HttpCase):
         self.configure(c); self.complete(c); c.line_ids.write({'approved_qty':2})
         c.action_submit_for_review(); c.action_approve_claim()
         self._save('reports','single_sku.pdf',c._pdf(c.revision_id))
+
+    def test_release_authentic_ui_screens(self):
+        c,cash = self.combined()
+        targets = [('02_seller_accounts',self.account),('03_sku_mapping',self.maps[0]),
+                   ('05_shipment_form',self.s),('06_carton_contents',self.s.carton_ids[0]),
+                   ('11_sku_reconciliation',c.reconciliation_id),('13_claim_form',c),
+                   ('15_evidence_documents',c.evidence_ids[0]),('16_deadline_tracking',c.policy_id),
+                   ('21_recovery_register',cash)]
+        for prefix,record in targets:
+            action = self.env['ir.actions.act_window'].create({'name':'SYNTHETIC QA '+prefix,
+                'res_model':record._name,'res_id':record.id,'view_mode':'form'})
+            code = r'''(async()=>{
+                for(let i=0;i<200;i++){
+                    const err=document.querySelector('.o_error_dialog');if(err)throw new Error(err.innerText);
+                    if(document.querySelector('.o_form_view .o_form_sheet')){
+                        await new Promise(r=>setTimeout(r,600));console.log('test successful');return;
+                    }await new Promise(r=>setTimeout(r,200));
+                }throw new Error('Form did not load');
+            })();'''
+            original = ChromeBrowser._wait_code_ok
+            def capture(browser,*args,**kwargs):
+                result = original(browser,*args,**kwargs)
+                browser.take_screenshot(prefix='phase6_'+prefix+'_').result(timeout=15)
+                return result
+            with patch.object(ChromeBrowser,'_wait_code_ok',capture):
+                self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=100)
