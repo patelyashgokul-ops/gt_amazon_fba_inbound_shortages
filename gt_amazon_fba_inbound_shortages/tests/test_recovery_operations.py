@@ -538,7 +538,7 @@ class TestRecoveryOperations(FbaCase):
         c=self.submitted();raw=b'SYNTHETIC Odoo 20 native binary source.'
         common={'company_id':c.company_id.id,'claim_id':c.id,'category':'additional',
             'title':'SYNTHETIC native binary API','source':'SYNTHETIC source, no actual transaction.'}
-        evidence=self.menv['gt.fba.evidence'].with_user(self.operator)
+        evidence=self.menv['gt.fba.evidence'].with_user(self.operator).with_context(allowed_company_ids=[self.company.id])
         for upload in ({'filename':'SYNTHETIC.txt','content':base64.b64encode(raw).decode()},BinaryBytes(raw)):
             doc=evidence.create(dict(common,filename='SYNTHETIC.txt',upload=upload))
             self.assertEqual((bytes(doc.attachment_id.raw),doc.status,doc.uploaded_by.id),(raw,'pending',self.operator.id))
