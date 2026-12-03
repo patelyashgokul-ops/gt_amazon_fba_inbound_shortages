@@ -1,4 +1,4 @@
-"""Receipt provenance, conflict review and internal claim resolution."""
+﻿"""Receipt provenance, conflict review and internal claim resolution."""
 from odoo import api, fields, models, Command, _
 from odoo.exceptions import AccessError, ValidationError, UserError
 from .common import manager, whole
@@ -58,7 +58,7 @@ class RecoveryResolution(models.Model):
     unallocated_cash = fields.Monetary(compute='_recovery_metrics', store=True)
     unresolved_cost = fields.Monetary(compute='_recovery_metrics', store=True)
     cash_variance = fields.Monetary(compute='_recovery_metrics', store=True)
-    cash_variance_available = fields.Boolean(compute='_recovery_metrics')
+    cash_variance_available = fields.Boolean(compute='_recovery_metrics', store=True)
     pending_conflict_count = fields.Integer(compute='_recovery_metrics', store=True)
     recovery_count = fields.Integer(compute='_recovery_metrics', store=True)
     reversal_count = fields.Integer(compute='_recovery_metrics', store=True)
@@ -491,3 +491,4 @@ class ClaimSkuDisplay(models.Model):
     def _compute_display_name(self):
         for line in self:
             line.display_name = '%s | %s | %s' % (line.merchant_sku, line.fnsku or 'No FNSKU', line.product_id.display_name)
+
