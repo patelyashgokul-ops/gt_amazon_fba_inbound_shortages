@@ -94,7 +94,7 @@
     };
     const menu = async xmlid => {
         await action.doAction('gt_amazon_fba_inbound_shortages.'+xmlid);await pause(400);
-        await wait(()=>document.querySelector('.o_list_view,.gt_fba_dashboard'),'menu '+xmlid);
+        await wait(()=>document.querySelector('.o_list_view,.o_pivot table,.o_graph_renderer canvas,.gt_fba_dashboard'),'menu '+xmlid);
     };
     const recordId = () => {
         const controller=action.currentController;
