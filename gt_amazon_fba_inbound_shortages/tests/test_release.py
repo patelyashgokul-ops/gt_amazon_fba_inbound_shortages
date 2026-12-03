@@ -140,7 +140,12 @@ class TestRelease(TestRecoveryDemo, HttpCase):
                 for(let i=0;i<200;i++){
                     const err=document.querySelector('.o_error_dialog');if(err)throw new Error(err.innerText);
                     if(document.querySelector('.o_form_view .o_field_widget') || document.querySelectorAll('.gt_card').length>20){
-                        await new Promise(r=>setTimeout(r,600));console.log('test successful');return;
+                        await new Promise(r=>setTimeout(r,1400));
+                        for(let j=0;j<100;j++){
+                            if(!document.querySelector('.o_loading_indicator:not(.o_hidden)'))break;
+                            await new Promise(r=>setTimeout(r,100));
+                        }
+                        console.log('test successful');return;
                     }await new Promise(r=>setTimeout(r,200));
                 }throw new Error('Form did not load');
             })();'''
