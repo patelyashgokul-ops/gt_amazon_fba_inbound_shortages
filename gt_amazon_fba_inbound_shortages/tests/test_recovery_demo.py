@@ -12,6 +12,11 @@ from .test_recovery_operations import TestRecoveryOperations
 class TestRecoveryDemo(TestClaimDemo):
     decision = TestRecoveryOperations.decision
 
+    def prepare(self, qty=8):
+        claim = super().prepare(qty=qty)
+        claim._put({'name': 'FBA-CLM-DEMO-001'})
+        return claim
+
     def transaction(self, c, kind, quantities, amounts, ref):
         lines = []
         for line, qty, cash in zip(c.line_ids.sorted('merchant_sku'), quantities, amounts):
@@ -31,6 +36,10 @@ class TestRecoveryDemo(TestClaimDemo):
         c = self.full_claim()
         c.action_generate_claim_pdf(); c.action_export_claim_package()
         self.original_exports = {e.id:bytes(e.attachment_id.raw) for e in c.export_ids if e.status == 'success'}
+        export_dir = Path(__file__).resolve().parents[1] / '.test/phase5_demo_exports'
+        export_dir.mkdir(exist_ok=True)
+        for export in c.export_ids.filtered(lambda e:e.status == 'success'):
+            (export_dir/export.filename).write_bytes(bytes(export.attachment_id.raw))
         c._record_submission('SYNTHETIC-DEMO-P5', fields.Date.today(), 'SYNTHETIC submitted case for demonstration only.')
         self.assertEqual((c.original_shortage, c.exposure, c.effective_submitted_units, c.unresolved_cost), (30, 230, 30, 230))
         self.assertEqual((c.total_recovered_units, c.actual_net_cash), (0, 0))

@@ -226,6 +226,8 @@ class TestRecoveryOperations(FbaCase):
                 'line_ids': [Command.create({'identity': p.line_ids.identity, 'quantity': qty, 'cash_amount': money,
                     'original_line_id': p.line_ids.id, 'explanation': 'SYNTHETIC reversal allocation', 'source_line_reference': ref})]})
         a = reverse('SYNTHETIC-REV-A', 1, 3); self.post(a)
+        from psycopg2 import IntegrityError
+        self.assert_blocked(IntegrityError, lambda: reverse('SYNTHETIC-REV-A', 1, 3))
         over = reverse('SYNTHETIC-REV-OVER', 1, 6)
         over_quantity = reverse('SYNTHETIC-REV-OVER-QTY', 2, 1)
         self.assert_blocked(ValidationError, over_quantity.action_submit_for_verification)
