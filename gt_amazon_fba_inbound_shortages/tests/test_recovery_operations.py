@@ -360,7 +360,7 @@ class TestRecoveryOperations(FbaCase):
         from datetime import timedelta
         a=self.submitted();self.post(self.recovery(a,qty=1,ref='SYNTHETIC-WEIGHT-A'))
         self.s,self.dispatch,self.carton,self.content=self.ready(qty=20);self.s.action_freeze_dispatch()
-        b=self.prepare()
+        b=self.prepare(qty=10)
         b._set_deadline(fields.Date.today()-timedelta(days=5),'SYNTHETIC verified second-case date')
         self.complete(b);b.line_ids.write({'approved_qty':10});b.action_submit_for_review();b.action_approve_claim()
         b._record_submission('SYNTHETIC-WEIGHT-CASE-B',fields.Date.today(),'SYNTHETIC second weighted case')
