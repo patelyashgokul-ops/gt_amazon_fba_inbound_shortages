@@ -56,3 +56,17 @@ class TestClaimConcurrency(TransactionCase):
         result=self._race(f,[action,action]);self.assertEqual([r[0] for r in result],['committed','committed'])
         with self.registry._db.cursor() as cr:
             cr.execute('SELECT number,approved_qty FROM gt_fba_claim_revision WHERE claim_id=%s',[f['claim']]);self.assertEqual(cr.fetchall(),[(1,3)])
+
+    def test_release_concurrent_scheduled_followup(self):
+        f = self.fixture(review=True)
+        with self.registry._db.cursor() as cr:
+            env = api.Environment(cr,f['user'],{'allowed_company_ids':[f['company']]})
+            env['gt.fba.claim'].browse(f['claim'])._put({'next_followup':fields.Date.today()})
+            cr.commit()
+        action = lambda env: env['gt.fba.claim']._cron_claim_reminders()
+        result = self._race(f,[action,action])
+        self.assertEqual([row[0] for row in result],['committed','committed'])
+        with self.registry._db.cursor() as cr:
+            cr.execute("SELECT count(*) FROM mail_activity WHERE res_model='gt.fba.claim' AND res_id=%s AND summary LIKE %s",
+                       [f['claim'],'FBA:%s:followup-%%'%f['claim']])
+            self.assertEqual(cr.fetchone()[0],1)
