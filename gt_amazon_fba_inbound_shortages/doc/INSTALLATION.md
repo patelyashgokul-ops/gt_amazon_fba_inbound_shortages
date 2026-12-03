@@ -41,7 +41,10 @@ package size; a manager can reduce seller-account limits.
 Uninstall is destructive to this addon's custom records; it is not an archival
 procedure. Back up first and retain required PDF/ZIP exports separately under
 your document-retention policy. Standard stock records are outside this
-addon's analytical ledger. Reinstall does not restore removed custom history.
+addon's analytical ledger. Used synthetic demo products are detached from module
+ownership on uninstall so their standard stock history is retained. Odoo may
+retain other referenced standard demo company/warehouse records. Reinstall does
+not restore removed custom history.
 
 Standard Odoo regression tests are included for dedicated test databases only.
 They require an actual supported headless browser for HttpCase tests and a

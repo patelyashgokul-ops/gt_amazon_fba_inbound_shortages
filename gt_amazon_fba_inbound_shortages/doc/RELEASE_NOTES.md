@@ -10,7 +10,9 @@ PDF/ZIP exports, manual external cases, physical/cash recovery, reversals,
 resolution, dashboard and native analysis views. Customer guides and final
 release verification have been added. Unused production imports were removed.
 An uninstall hook removes dynamically created company recovery sequences that
-standard XML cleanup did not own. Test artifact directories are created by the
+standard XML cleanup did not own. Used demo products are detached from module
+ownership during uninstall to preserve standard stock history on repeated
+uninstall/reinstall cycles. Test artifact directories are created by the
 shipped test infrastructure when absent. Demo and template files are synthetic.
 
 Release status: **candidate; not approved for publication**. The exact approved
