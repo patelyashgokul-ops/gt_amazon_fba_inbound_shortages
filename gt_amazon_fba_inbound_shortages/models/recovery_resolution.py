@@ -543,13 +543,15 @@ class ResolutionWizard(models.TransientModel):
                     raise UserError(_('Use recovered closure when no units remain unresolved.'))
 
             if self.operation == 'reopen' and c.state in ('resolved', 'cancelled'):
-                c._put({'state': 'investigating'})
+                c._put({'state': 'awaiting' if c.submitted_revision_id else 'investigating'})
             c._put({'recovery_resolution': 'review' if self.operation == 'reopen' else self.operation,
 
                 'resolution_reason': self.reason, 'resolved_by': self.env.uid, 'resolved_at': fields.Datetime.now()})
 
             c._recovery_audit('claim_reopened' if self.operation == 'reopen' else 'claim_closed_' + self.operation, self.reason)
             if self.operation != 'reopen':
+                c._put({'state': 'resolved'})
+                c._close_activities()
                 marker = 'FBA:%s:reversal-' % c.id
                 for activity in c.activity_ids.filtered(lambda a: a.summary and a.summary.startswith(marker)):
                     activity.action_feedback(feedback='Reviewed in the documented internal claim resolution.')
@@ -645,7 +647,8 @@ class RecoveryExtended(models.Model):
 
                 if r.claim_id.recovery_resolution in ('recovered', 'unrecovered'):
 
-                    r.claim_id._put({'recovery_resolution': 'review'})
+                    r.claim_id._put({'recovery_resolution': 'review',
+                        'state': 'awaiting' if r.claim_id.state == 'resolved' else r.claim_id.state})
 
                     r.claim_id._recovery_audit('claim_reopened', 'Posted reversal affects a previously closed resolution.', r)
 

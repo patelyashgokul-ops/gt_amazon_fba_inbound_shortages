@@ -46,6 +46,7 @@ class TestCustomerWorkflow(FbaCase, HttpCase):
                     'claims':claims.read(['name','state','anchor_date','earliest_date','deadline','deadline_status','deadline_verified','policy_snapshot','deadline_snapshot']),
                     'policies':self.menv['gt.fba.policy'].search([('marketplace_identifier','=','SYNTHETIC-US-UI')]).read(['effective_start','verification','earliest_offset','latest_offset'])},indent=2,default=str))
                 raise
+        self.env.invalidate_all()
         shipment=self.menv['gt.fba.shipment'].search([('amazon_shipment_id','=','SYNTHETIC-CUSTOMER-END-TO-END')])
         self.assertEqual(len(shipment),1)
         self.assertEqual(shipment.state,'frozen')

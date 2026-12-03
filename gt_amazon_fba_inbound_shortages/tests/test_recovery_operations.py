@@ -76,10 +76,14 @@ class TestRecoveryOperations(FbaCase):
         self.assertEqual((c.recovery_status, c.unresolved_cost, c.cash_variance), ('partial', 5, -1))
         self.decision(c, 'unrecovered').action_execute()
         self.assertEqual((c.recovery_resolution, c.unresolved_units, c.unit_recovery_percentage), ('unrecovered', 1, 50))
+        self.assertEqual(c.state,'resolved')
+        self.assertFalse(c.activity_ids.filtered(lambda a:(a.summary or '').startswith('FBA:%s:'%c.id)))
         self.decision(c, 'reopen').action_execute()
+        self.assertEqual(c.state,'awaiting')
         self.post(self.recovery(c, ref='SYNTHETIC-FINAL'))
         self.decision(c, 'recovered').action_execute()
         self.assertEqual((c.recovery_resolution, c.unresolved_units, c.unit_recovery_percentage), ('recovered', 0, 100))
+        self.assertEqual(c.state,'resolved')
 
     def test_dashboard_records_filters_and_currency_scope(self):
         c = self.submitted()
@@ -178,6 +182,7 @@ class TestRecoveryOperations(FbaCase):
             'reversal_reason': 'SYNTHETIC amount-only clawback', 'evidence_ids': [Command.set(c.evidence_ids.ids)]})
         self.post(reverse)
         self.assertEqual((c.actual_net_cash, c.total_recovered_units, c.recovery_resolution), (5, 2, 'review'))
+        self.assertEqual(c.state,'awaiting')
         self.assertTrue(c.pending_conflict_count)
         self.assert_blocked(UserError, self.decision(c, 'recovered').action_execute)
 

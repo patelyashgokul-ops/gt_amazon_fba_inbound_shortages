@@ -180,7 +180,7 @@ class AllocationWizard(models.TransientModel):
                 p._put({'state': 'fully_reversed'})
                 p._event('full_reversal')
             if c.recovery_resolution in ('recovered', 'unrecovered'):
-                c._put({'recovery_resolution': 'review'})
+                c._put({'recovery_resolution': 'review', 'state': 'awaiting' if c.state == 'resolved' else c.state})
             c._recovery_audit('cash_allocation_correction' if original else 'cash_allocated', self.reason, p)
         return {'type': 'ir.actions.act_window_close'}
 
