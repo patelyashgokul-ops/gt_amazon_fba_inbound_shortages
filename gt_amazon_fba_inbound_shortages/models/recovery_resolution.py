@@ -326,7 +326,7 @@ class RecoveryLineExtended(models.Model):
     fnsku = fields.Char(compute='_identity_details', store=True)
     asin = fields.Char(compute='_identity_details', store=True)
     product_id = fields.Many2one('product.product', compute='_identity_details', store=True)
-    company_currency_id = fields.Many2one(related='company_id.currency_id')
+    company_currency_id = fields.Many2one(related='recovery_id.company_currency_id', store=True)
     recovery_date = fields.Date(related='recovery_id.recovery_date', store=True)
     recovery_type = fields.Selection(related='recovery_id.recovery_type', store=True)
     ledger_units = fields.Float(compute='_ledger', store=True)
@@ -422,6 +422,8 @@ class ClaimCurrencyGuard(models.Model):
         if any(self._fields.get(a.split(':')[0]) and self._fields[a.split(':')[0]].type == 'monetary' for a in aggregates):
             if len(super()._read_group(domain, ['company_id'], ['__count'])) > 1:
                 raise UserError(_('Select one company currency for financial analysis.'))
+            if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
+                raise UserError(_('Historical claim currencies differ; restrict monetary analysis.'))
         return super()._read_group(domain, groupby, aggregates, **kwargs)
 
 
@@ -432,6 +434,8 @@ class AllocationCurrencyGuard(models.Model):
         if any(a.split(':')[0] in ('ledger_cost', 'ledger_cash_allocation') for a in aggregates):
             if len(super()._read_group(domain, ['company_id'], ['__count'])) > 1:
                 raise UserError(_('Select one company currency for SKU monetary analysis.'))
+            if len(super()._read_group(domain, ['company_currency_id'], ['__count'])) > 1:
+                raise UserError(_('Historical SKU allocation currencies differ.'))
         if any(a.split(':')[0] == 'cash_amount' for a in aggregates):
             if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
                 raise UserError(_('Select one original transaction currency.'))
@@ -517,3 +521,13 @@ class RecoveryPreparation(models.Model):
             return {'id': existing.id, 'duplicate': True}
         record = self.create(dict(values, external_reference=reference))
         return {'id': record.id, 'duplicate': False}
+
+
+class ReconciliationCurrencyGuard(models.Model):
+    _inherit = 'gt.fba.reconciliation'
+
+    def _read_group(self, domain, groupby=(), aggregates=(), **kwargs):
+        if any(self._fields.get(a.split(':')[0]) and self._fields[a.split(':')[0]].type == 'monetary' for a in aggregates):
+            if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
+                raise UserError(_('Historical reconciliation currencies differ; restrict financial analysis.'))
+        return super()._read_group(domain, groupby, aggregates, **kwargs)

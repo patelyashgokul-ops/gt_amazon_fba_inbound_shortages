@@ -96,5 +96,41 @@ class TestRecoveryUI(FbaCase, HttpCase):
         self.dashboard(restricted)
 
 
+    def test_reversal_posting_manager(self):
+        from odoo import Command
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        self.profile=self.menv['gt.fba.import.profile'].create({'name':'SYNTHETIC reversal UI','company_id':self.company.id})
+        c=self.submitted();original=self.recovery(c)
+        original.action_submit_for_verification();original.action_verify_recovery();original.action_post_recovery()
+        rev=self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash_reverse','amount':4,
+            'external_reference':'SYNTHETIC-BROWSER-REV','source':'SYNTHETIC verified reversal source',
+            'reversal_of_id':original.id,'reversal_reason':'SYNTHETIC full correction with explicit units',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)],'line_ids':[Command.create({'identity':c.line_ids.identity,
+                'quantity':1,'cash_amount':4,'original_line_id':original.line_ids.id,
+                'explanation':'SYNTHETIC explicit reversed allocation','source_line_reference':'SYNTHETIC-BROWSER-REV-1'})]})
+        action=self.env['ir.actions.act_window'].create({'name':'SYNTHETIC reversal browser','res_model':rev._name,'res_id':rev.id,'view_mode':'form'})
+        code=r"""(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<240;i++){
+            const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+            const result=fn();if(result)return result;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Reversal UI timeout');};
+          const visible=name=>Array.from(document.querySelectorAll('button[name="'+name+'"]')).find(e=>e.offsetParent!==null);
+          (await wait(()=>visible('action_submit_for_verification'))).click();
+          (await wait(()=>visible('action_verify_recovery'))).click();
+          (await wait(()=>visible('action_post_recovery'))).click();
+          await wait(()=>!visible('action_post_recovery'));
+          console.log('test successful');
+        })();"""
+        method=ChromeBrowser._wait_code_ok
+        def capture(browser,*args,**kwargs):
+            result=method(browser,*args,**kwargs)
+            browser.take_screenshot(prefix='phase5_reversal_posted_').result(timeout=10)
+            return result
+        with patch.object(ChromeBrowser,'_wait_code_ok',capture):
+            self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=130)
+        rev.invalidate_recordset();original.invalidate_recordset()
+        self.assertEqual((rev.state,original.state,c.actual_net_cash),('posted','fully_reversed',0))
+
+
 for _helper in ('batch','row','status','review','prepare','policy','configure','evidence','complete','approved','submitted','recovery'):
     setattr(TestRecoveryUI, _helper, getattr(TestRecoveryOperations, _helper))

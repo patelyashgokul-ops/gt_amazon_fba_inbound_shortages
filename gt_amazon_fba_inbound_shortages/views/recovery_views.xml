@@ -6,7 +6,7 @@
 <button name="action_submit_for_verification" type="object" string="Submit for Verification" invisible="state != 'draft'"/>
 <button name="action_verify_recovery" type="object" string="Verify Recovery" invisible="state != 'pending'" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
 <button name="action_post_recovery" type="object" string="Post Recovery" invisible="state != 'verified'" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
-<button name="action_reverse_recovery" type="object" string="Reverse Recovery" invisible="state != 'posted'" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
+<button name="action_reverse_recovery" type="object" string="Reverse Recovery" invisible="state != 'posted' or recovery_type in ['cash_reverse','inventory_reverse']" groups="gt_amazon_fba_inbound_shortages.group_manager"/>
 <button name="action_cancel_recovery" type="object" string="Cancel Draft" invisible="state not in ('draft','pending')"/>
 <field name="state" widget="statusbar"/>
 </header><sheet><div class="oe_button_box" name="button_box"><button name="action_source_claim" type="object" string="Source Claim" class="oe_stat_button" icon="fa-file-text"/><button name="action_source_shipment" type="object" string="Source Shipment" class="oe_stat_button" icon="fa-truck"/><button name="action_source_evidence" type="object" string="Evidence" class="oe_stat_button" icon="fa-paperclip"/><button name="action_source_receipts" type="object" string="Source Receipt" class="oe_stat_button" icon="fa-list"/><button name="action_reversal_history" type="object" string="Reversals" class="oe_stat_button" icon="fa-undo"/></div><div class="oe_title"><h1><field name="name"/></h1></div>

@@ -87,6 +87,8 @@ class Dashboard(models.AbstractModel):
         def sums(model, domain, names):
             data = model._read_group(domain, [], [n + ':sum' for n in names])
             return dict(zip(names, data[0] if data else [0] * len(names)))
+        if Q.search_count(rec + [('currency_id','!=',company.currency_id.id)]) or C.search_count(claims + [('currency_id','!=',company.currency_id.id)]) or R.search_count(recoveries + [('company_currency_id','!=',company.currency_id.id)]):
+            raise ValidationError(_('Historical FBA currency differs from the selected company currency. Review historical valuation before aggregating.'))
         q = sums(Q, rec, ['dispatched_units', 'received_units', 'shortage_units', 'known_exposure'])
         frozen_dispatch = sums(self.env['gt.fba.shipment.line'], [('shipment_id', 'in', S.search(shipments + [('state', '=', 'frozen')]).ids)], ['actual_qty'])['actual_qty']
         cards.append({'key': 'all_dispatched', 'label': 'Total frozen dispatched units', 'value': frozen_dispatch, 'model': S._name, 'domain': shipments + [('state', '=', 'frozen')]})
