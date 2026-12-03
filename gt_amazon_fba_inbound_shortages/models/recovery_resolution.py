@@ -58,6 +58,7 @@ class RecoveryResolution(models.Model):
     unallocated_cash = fields.Monetary(compute='_recovery_metrics', store=True)
     unresolved_cost = fields.Monetary(compute='_recovery_metrics', store=True)
     cash_variance = fields.Monetary(compute='_recovery_metrics', store=True)
+    cash_variance_available = fields.Boolean(compute='_recovery_metrics')
     pending_conflict_count = fields.Integer(compute='_recovery_metrics', store=True)
     recovery_count = fields.Integer(compute='_recovery_metrics', store=True)
     reversal_count = fields.Integer(compute='_recovery_metrics', store=True)
@@ -88,6 +89,7 @@ class RecoveryResolution(models.Model):
             c.unallocated_cash = sum(r.company_currency_id.round(r.unallocated_cash * r.exchange_rate) * (-1 if r.recovery_type == 'cash_reverse' else 1)
                 for r in posted if (r.recovery_type or '').startswith('cash'))
             # Variance only includes allocations with explicitly verified units and cash.
+            c.cash_variance_available = any(l.quantity and l.cash_amount for r in posted if r.recovery_type.startswith('cash') for l in r.line_ids)
             c.cash_variance = sum((r.company_currency_id.round(l.cash_amount * r.exchange_rate) - l.quantity * l.unit_cost)
                 * (-1 if r.recovery_type == 'cash_reverse' else 1) for r in posted if (r.recovery_type or '').startswith('cash')
                 for l in r.line_ids if l.quantity and l.cash_amount)

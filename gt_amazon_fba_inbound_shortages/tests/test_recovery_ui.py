@@ -88,5 +88,13 @@ class TestRecoveryUI(FbaCase, HttpCase):
         self.assertEqual(r.state, 'posted')
 
 
+    def test_dashboard_restricted_company_manager(self):
+        from odoo.tests.common import new_test_user
+        from .common import PREFIX
+        restricted = new_test_user(self.env, login='fba_restricted_dashboard_test', groups=PREFIX+'group_manager',
+            company_id=self.company.id, company_ids=[(6, 0, self.company.ids)])
+        self.dashboard(restricted)
+
+
 for _helper in ('batch','row','status','review','prepare','policy','configure','evidence','complete','approved','submitted','recovery'):
     setattr(TestRecoveryUI, _helper, getattr(TestRecoveryOperations, _helper))

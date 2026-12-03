@@ -32,7 +32,8 @@ class CashAllocation(models.Model):
     original_id = fields.Many2one('gt.fba.cash.allocation', check_company=True, ondelete='restrict')
     identity = fields.Char(required=True)
     quantity = fields.Float(required=True)
-    cash_amount = fields.Float(required=True)
+    currency_id = fields.Many2one(related='payment_id.currency_id', store=True)
+    cash_amount = fields.Monetary(required=True)
     external_reference = fields.Char(required=True)
     reason = fields.Text(required=True)
     evidence_ids = fields.Many2many('gt.fba.evidence', check_company=True)
@@ -76,6 +77,7 @@ class ClaimAllocations(models.Model):
                 value = c.currency_id.round(a.cash_amount * a.payment_id.exchange_rate)
                 c.unallocated_cash -= sign * value
                 if a.quantity and a.cash_amount:
+                    c.cash_variance_available = True
                     c.cash_variance += sign * (value - a.quantity * basis)
 
     @api.depends('cash_allocation_ids', 'amendment_ids', 'recovery_ids.state', 'recovery_ids.company_amount', 'submitted_revision_id')
@@ -154,6 +156,7 @@ class AllocationWizard(models.TransientModel):
             whole(self.quantity, positive=False)
             if not math.isfinite(self.cash_amount) or self.cash_amount < 0 or not (self.quantity or self.cash_amount):
                 raise ValidationError(_('Provide a positive allocation dimension.'))
+            self.cash_amount = p.currency_id.round(self.cash_amount)
             rows = c._recovery_by_identity()
             if self.identity not in rows or c.pending_conflict_count:
                 raise ValidationError(_('Resolve conflicts and select an exact submitted identity.'))
