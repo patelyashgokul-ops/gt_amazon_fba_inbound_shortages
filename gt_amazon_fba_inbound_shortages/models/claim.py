@@ -125,7 +125,10 @@ class Claim(models.Model):
         if not supplemental_checklist and any(c.state not in ('draft', 'investigating', 'evidence_pending', 'rejected') for c in self) and set(vals) - {'notes'}:
             raise UserError(_('Return the unsubmitted claim for correction before editing its preparation.'))
         for field in ('line_ids', 'checklist_ids'):
-            for command in vals.get(field, []):
+            commands=vals.get(field, [])
+            if not isinstance(commands, (list, tuple)):
+                raise AccessError(_('Provide explicit updates to existing claim rows.'))
+            for command in commands:
                 if (not isinstance(command, (list, tuple)) or len(command) != 3
                         or command[0] != Command.UPDATE or not isinstance(command[2], dict)
                         or any(command[1] not in claim[field].ids for claim in self)):
