@@ -34,8 +34,18 @@ class TestCustomerWorkflow(FbaCase, HttpCase):
             browser.take_screenshot(prefix='customer_complete_resolution_').result(timeout=10)
             return result
         with patch.object(ChromeBrowser,'_wait_code_ok',capture):
-            self.browser_js('/odoo/action-%s'%self.env.ref(PREFIX+'action_accounts').id,
-                code,login=self.manager.login,timeout=900)
+            try:
+                self.browser_js('/odoo/action-%s'%self.env.ref(PREFIX+'action_accounts').id,
+                    code,login=self.manager.login,timeout=900)
+            except AssertionError:
+                import time
+                target=Path(__file__).resolve().parents[1]/'.test/phase_06/ui';target.mkdir(parents=True,exist_ok=True)
+                self.env.invalidate_all()
+                claims=self.menv['gt.fba.claim'].search([('amazon_shipment_id','=','SYNTHETIC-CUSTOMER-END-TO-END')])
+                (target/('customer_failure_%s.json'%int(time.time()))).write_text(json.dumps({
+                    'claims':claims.read(['name','state','anchor_date','earliest_date','deadline','deadline_status','deadline_verified','policy_snapshot','deadline_snapshot']),
+                    'policies':self.menv['gt.fba.policy'].search([('marketplace_identifier','=','SYNTHETIC-US-UI')]).read(['effective_start','verification','earliest_offset','latest_offset'])},indent=2,default=str))
+                raise
         shipment=self.menv['gt.fba.shipment'].search([('amazon_shipment_id','=','SYNTHETIC-CUSTOMER-END-TO-END')])
         self.assertEqual(len(shipment),1)
         self.assertEqual(shipment.state,'frozen')
