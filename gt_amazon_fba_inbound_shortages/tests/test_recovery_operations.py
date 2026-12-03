@@ -501,3 +501,15 @@ class TestRecoveryOperations(FbaCase):
         self.assertEqual((c.total_recovered_units,c.unresolved_units),(0,2))
         r.action_post_recovery()
         self.assertEqual((c.inventory_replacement_units,c.recovery_status),(1,'partial'))
+
+
+    def test_material_unposted_reversal_blocks_closure(self):
+        c=self.submitted();p=self.recovery(c,qty=2,amount=8);self.post(p)
+        draft=self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash_reverse',
+            'amount':1,'external_reference':'SYNTHETIC-UNVERIFIED-CLAWBACK','source':'SYNTHETIC reversal awaiting review',
+            'reversal_of_id':p.id,'reversal_reason':'SYNTHETIC unresolved cash correction',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)]})
+        self.assert_blocked(UserError,self.decision(c,'recovered').action_execute)
+        draft.action_cancel_recovery()
+        self.decision(c,'recovered').action_execute()
+        self.assertEqual(c.recovery_resolution,'recovered')

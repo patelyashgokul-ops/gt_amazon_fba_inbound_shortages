@@ -530,7 +530,7 @@ class ResolutionWizard(models.TransientModel):
 
             if self.operation != 'reopen':
 
-                if c.pending_conflict_count or c.recovery_ids.filtered(lambda r: (r.recovery_type or '').endswith('reverse') and r.state in ('pending', 'verified')):
+                if c.pending_conflict_count or c.recovery_ids.filtered(lambda r: (r.recovery_type or '').endswith('reverse') and r.state in ('draft', 'pending', 'verified') and (r.amount or r.units)):
 
                     raise UserError(_('Resolve material conflicts and pending reversal reviews before closure.'))
 

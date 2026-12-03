@@ -1,6 +1,6 @@
 {
     'name': 'Amazon FBA Inbound Shortages',
-    'summary': 'FBA shortage investigations, verified evidence, immutable claim approvals and manual case tracking',
+    'summary': 'FBA shortages, verified claims, partial recovery, reversals and operational dashboard',
     'author': 'Golok Technology',
     'version': '20.0.5.0.0',
     'category': 'Inventory/Inventory',
