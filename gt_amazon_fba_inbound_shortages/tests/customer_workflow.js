@@ -30,10 +30,11 @@
     };
     const select = async (name,value,root=scope()) => {
         const w=await wait(()=>widget(name,root),'selection '+name);
-        const el=await wait(()=>all('select',w)[0],'select '+name);
-        el.value=JSON.stringify(value);
-        if (!el.value) el.value=value;
-        el.dispatchEvent(new Event('change',{bubbles:true})); await pause(250);
+        const labels={closed:'Closed',ready:'Mark Ready for Claim Preparation',dispatch:'Actual dispatch date',ownership:'Ownership Proof',review:'Under Review'};
+        (await wait(()=>all('.o_select_menu_toggler',w)[0],'selection control '+name)).click();
+        const label=labels[value]||value;
+        (await wait(()=>all('[data-choice-index]').find(e=>e.textContent.trim()===label),'selection choice '+label)).click();
+        await pause(250);
     };
     const check = async (name,wanted=true,root=scope()) => {
         const el=await wait(()=>widget(name,root)?.querySelector('input[type="checkbox"]'),'checkbox '+name);
