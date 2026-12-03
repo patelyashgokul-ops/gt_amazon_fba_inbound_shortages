@@ -1,7 +1,7 @@
 # Release candidate
 
-Current candidate: gt_amazon_fba_inbound_shortages_20.0.6.0.0_rc3.zip
+Current candidate: gt_amazon_fba_inbound_shortages_20.0.6.0.0_rc4.zip
 
-SHA-256: 89e50098cbc23c817fd0967badec4380ad344df0f9c6aaa30cc4e89cd799031d
+SHA-256: 8b0e57d3a195a7f2470f012c8245953d816024e165a9caf78b5704b24353fc0c
 
-Earlier rc1/rc2 archives are superseded; their diagnostics remain preserved. This candidate is NOT READY TO PUBLISH. See ../.test/phase_06/release_report.md for the mandatory blockers.
+Earlier candidate archives are superseded; their diagnostics remain preserved. This candidate is NOT READY TO PUBLISH. See ../.test/phase_06/release_report.md for the mandatory blockers.
