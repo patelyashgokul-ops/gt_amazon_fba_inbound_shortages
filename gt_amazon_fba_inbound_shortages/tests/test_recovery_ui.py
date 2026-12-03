@@ -223,6 +223,7 @@ class TestRecoveryUI(FbaCase, HttpCase):
           await wait(()=>document.querySelector('.o_field_widget[name="name"]')?.textContent.includes('FBA-EVD-'));
           console.log('test successful');
         })();""",login=self.operator.login,timeout=130)
+        c.invalidate_recordset(['evidence_ids'])
         evidence=c.evidence_ids.filtered(lambda e:e.filename=='SYNTHETIC-BROWSER-SOURCE.txt')
         self.assertEqual((len(evidence),evidence.status,evidence.uploaded_by.id),(1,'pending',self.operator.id))
         self.assertEqual(bytes(evidence.attachment_id.raw),b'SYNTHETIC native browser upload.')
@@ -269,6 +270,7 @@ class TestRecoveryUI(FbaCase, HttpCase):
             return result
         with patch.object(ChromeBrowser,'_wait_code_ok',capture):
             self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=180)
+        c.invalidate_recordset(['export_ids'])
         self.assertEqual(set(c.export_ids.filtered(lambda e:e.status=='success').mapped('export_type')),{'pdf','zip'})
 
 
