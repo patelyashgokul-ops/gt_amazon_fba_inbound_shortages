@@ -20,6 +20,7 @@
     'demo': ['data/demo.xml'],
     'application': True,
     'installable': True,
+    'uninstall_hook': 'uninstall_hook',
 }
 
 
