@@ -12,7 +12,7 @@ class Evidence(models.Model):
     _inherit = ['gt.fba.company.mixin', 'mail.thread']
     _description = 'Private reviewed source evidence document'
 
-    name = fields.Char(required=True, readonly=True)
+    name = fields.Char(required=True, readonly=True, default='New')
     claim_id = fields.Many2one('gt.fba.claim', required=True, check_company=True, ondelete='restrict')
     shipment_id = fields.Many2one(related='claim_id.shipment_id', store=True)
     line_ids = fields.Many2many('gt.fba.claim.line', 'gt_fba_line_evidence_rel', 'evidence_id', 'line_id')
@@ -49,6 +49,8 @@ class Evidence(models.Model):
         result = self.browse()
         for incoming in vals_list:
             vals = dict(incoming)
+            if vals.get('name') in (False, None, 'New'):
+                vals.pop('name', None)
             protected = {'name', 'attachment_id', 'mimetype', 'file_size', 'checksum', 'status', 'uploaded_by', 'uploaded_at', 'verified_by', 'verified_at', 'rejection_reason', 'source_model', 'source_res_id', 'source_attachment_id'}
             if protected & vals.keys():
                 raise AccessError(_('Evidence identity, file and review facts are controlled.'))

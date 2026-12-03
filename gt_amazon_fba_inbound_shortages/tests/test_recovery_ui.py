@@ -203,5 +203,74 @@ class TestRecoveryUI(FbaCase, HttpCase):
         })();""",login=self.auditor.login,timeout=130)
 
 
+    def test_real_evidence_upload_verification_pdf_and_zip(self):
+        self.s,self.dispatch,self.carton,self.content=self.ready();self.s.action_freeze_dispatch()
+        self.profile=self.menv['gt.fba.import.profile'].create({'name':'SYNTHETIC evidence UI','company_id':self.company.id})
+        c=self.submitted()
+        action=self.env['ir.actions.act_window'].create({'name':'SYNTHETIC evidence upload','res_model':'gt.fba.evidence','view_mode':'form',
+            'context':str({'default_claim_id':c.id,'default_company_id':c.company_id.id,'default_category':'additional',
+                'default_title':'SYNTHETIC native browser source','default_source':'SYNTHETIC native browser upload. No genuine Amazon transaction.'})})
+        self.browser_js('/odoo/action-%s'%action.id,r"""(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<240;i++){
+            const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+            const result=fn();if(result)return result;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Evidence upload timeout: '+document.body.innerText.slice(-2500));};
+          const input=await wait(()=>document.querySelector('.o_field_widget[name="upload"] input[type="file"]'));
+          const transfer=new DataTransfer();transfer.items.add(new File(['SYNTHETIC native browser upload.'], 'SYNTHETIC-BROWSER-SOURCE.txt',{type:'text/plain'}));
+          input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+          await wait(()=>document.querySelector('.o_field_widget[name="filename"] input')?.value==='SYNTHETIC-BROWSER-SOURCE.txt');
+          document.querySelector('.o_form_button_save').click();
+          await wait(()=>document.querySelector('.o_field_widget[name="name"]')?.textContent.includes('FBA-EVD-'));
+          console.log('test successful');
+        })();""",login=self.operator.login,timeout=130)
+        evidence=c.evidence_ids.filtered(lambda e:e.filename=='SYNTHETIC-BROWSER-SOURCE.txt')
+        self.assertEqual((len(evidence),evidence.status,evidence.uploaded_by.id),(1,'pending',self.operator.id))
+        self.assertEqual(bytes(evidence.attachment_id.raw),b'SYNTHETIC native browser upload.')
+        action=self.env['ir.actions.act_window'].create({'name':'SYNTHETIC evidence review','res_model':'gt.fba.evidence','res_id':evidence.id,'view_mode':'form'})
+        self.browser_js('/odoo/action-%s'%action.id,r"""(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<240;i++){
+            const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+            if(fn())return;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Evidence verification UI timeout');};
+          await wait(()=>document.querySelector('button[name="action_verify_evidence"]'));
+          document.querySelector('button[name="action_verify_evidence"]').click();
+          await wait(()=>document.querySelector('.o_field_widget[name="verified_by"]')?.textContent.trim());
+          console.log('test successful');
+        })();""",login=self.manager.login,timeout=130)
+        evidence.invalidate_recordset();self.assertEqual(evidence.status,'verified')
+        action=self.env['ir.actions.act_window'].create({'name':'SYNTHETIC claim export UI','res_model':'gt.fba.claim','res_id':c.id,'view_mode':'form'})
+        code=r"""(async()=>{
+          const wait=async(fn)=>{for(let i=0;i<320;i++){
+            const error=document.querySelector('.o_error_dialog');if(error)throw new Error(error.innerText);
+            const result=fn();if(result)return result;await new Promise(r=>setTimeout(r,250));
+          }throw new Error('Claim export browser timeout');};
+          const downloads=[];const send=XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.send=function(body){
+            if(typeof body==='string' && (body.includes('action_generate_claim_pdf') || body.includes('action_export_claim_package'))){
+              this.addEventListener('load',()=>{const result=JSON.parse(this.responseText).result;if(result?.url)downloads.push(result.url);});
+            }return send.call(this,body);
+          };
+          for(const [index,name] of ['action_generate_claim_pdf','action_export_claim_package'].entries()){
+            const button=await wait(()=>Array.from(document.querySelectorAll('button[name="'+name+'"]')).find(e=>e.offsetParent!==null));
+            button.click();await wait(()=>downloads.length>index);
+            const response=await fetch(downloads[index],{credentials:'same-origin'});
+            if(!response.ok)throw new Error('Generated export download denied');
+            const bytes=new Uint8Array(await response.arrayBuffer());
+            if(index===0 && new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw new Error('Invalid downloaded PDF');
+            if(index===1 && (bytes[0]!==80 || bytes[1]!==75))throw new Error('Invalid downloaded ZIP');
+          }
+          XMLHttpRequest.prototype.send=send;
+          console.log('test successful');
+        })();"""
+        method=ChromeBrowser._wait_code_ok
+        def capture(browser,*args,**kwargs):
+            result=method(browser,*args,**kwargs)
+            browser.take_screenshot(prefix='phase5_claim_exports_').result(timeout=10)
+            return result
+        with patch.object(ChromeBrowser,'_wait_code_ok',capture):
+            self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=180)
+        self.assertEqual(set(c.export_ids.filtered(lambda e:e.status=='success').mapped('export_type')),{'pdf','zip'})
+
+
 for _helper in ('batch','row','status','review','prepare','policy','configure','evidence','complete','approved','submitted','recovery'):
     setattr(TestRecoveryUI, _helper, getattr(TestRecoveryOperations, _helper))
