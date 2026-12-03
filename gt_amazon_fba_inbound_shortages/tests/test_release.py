@@ -13,7 +13,7 @@ import zipfile
 
 from odoo import Command, fields
 from odoo.tests import tagged
-from odoo.tests.common import HttpCase, ChromeBrowser
+from odoo.tests.common import HttpCase, ChromeBrowser, new_test_user
 from .test_recovery_demo import TestRecoveryDemo
 from .test_claims import TestClaims
 
@@ -145,3 +145,37 @@ class TestRelease(TestRecoveryDemo, HttpCase):
                 return result
             with patch.object(ChromeBrowser,'_wait_code_ok',capture):
                 self.browser_js('/odoo/action-%s'%action.id,code,login=self.manager.login,timeout=100)
+
+    def test_release_rpc_roles_and_private_downloads(self):
+        c = self.full_claim(); c.action_export_claim_package()
+        ordinary = new_test_user(self.env,login='fba_release_ordinary',groups='base.group_user',
+            company_id=self.company.id,company_ids=[Command.set(self.company.ids)])
+        restricted = new_test_user(self.env,login='fba_release_restricted',
+            groups='gt_amazon_fba_inbound_shortages.group_manager',company_id=self.other.id,
+            company_ids=[Command.set(self.other.ids)])
+        def rpc(model,method,args,context=None):
+            payload={'jsonrpc':'2.0','method':'call','id':1,'params':{'model':model,'method':method,
+                'args':args,'kwargs':{'context':context or {}}}}
+            return self.url_open('/web/dataset/call_kw',data=json.dumps(payload),
+                headers={'Content-Type':'application/json'}).json()
+        observations=[]
+        package = c.export_ids.filtered(lambda e:e.export_type == 'zip' and e.status == 'success')
+        for user in (self.manager,self.operator,self.auditor,ordinary,restricted):
+            self.authenticate(user.login,user.login)
+            allowed = user in (self.manager,self.operator,self.auditor)
+            response=rpc('gt.fba.dashboard','dashboard_data',[{'company_id':self.company.id}])
+            self.assertEqual('error' not in response,allowed)
+            response=rpc('gt.fba.shipment','write',[[self.s.id],{'snapshot':{'forged':True}}],
+                {'allowed_company_ids':[user.company_id.id],'skip_security':True,'default_state':'draft'})
+            self.assertIn('error',response)
+            response=rpc('gt.fba.claim','_put',[[c.id],{'state':'approved'}])
+            self.assertIn('error',response)
+            if user != self.manager:
+                self.assertIn('error',rpc('gt.fba.claim','action_approve_claim',[[c.id]]))
+            downloaded=self.url_open('/web/content/%s?download=true'%package.attachment_id.id)
+            self.assertEqual(downloaded.status_code == 200,allowed)
+            if allowed:self.assertEqual(downloaded.content,bytes(package.attachment_id.raw))
+            observations.append({'role_user':user.login,'company':user.company_id.id,
+                'dashboard_authorized':allowed,'frozen_mutation_rejected':True,
+                'private_rpc_rejected':True,'package_http_status':downloaded.status_code})
+        self._save('security','rpc_roles.json',json.dumps(observations,indent=2).encode())
