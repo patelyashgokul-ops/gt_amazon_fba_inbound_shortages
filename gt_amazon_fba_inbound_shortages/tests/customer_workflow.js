@@ -250,7 +250,7 @@
     await input('external_reference','SYNTHETIC-REVERSE-UI-001');await input('source','SYNTHETIC partial cash correction');
     await tab('Reversal History');await input('reversal_reason','SYNTHETIC reverse one unit and USD 4');
     await tab('Recovery Lines');row=await addRow('line_ids');await relation('claim_line_id',sku,row);
-    await input('quantity',1,row);await input('cash_amount',4,row);await relation('original_line_id',sku,row);
+    await input('quantity',1,row);await input('cash_amount',4,row);await relation('original_line_id','SYNTHETIC-CASH-LINE-001',row);
     await input('source_line_reference','SYNTHETIC-REVERSE-LINE-001',row);await input('explanation','SYNTHETIC documented partial reversal',row);
     await tab('Evidence Documents');all('.o_field_x2many_list_row_add button',widget('evidence_ids'))[0].click();await pause(300);
     (await wait(()=>all('.modal .o_data_row').find(e=>e.textContent.includes(evidenceName))?.querySelector('.o_data_cell'),'reversal evidence')).click();
