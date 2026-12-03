@@ -1,12 +1,29 @@
 from pathlib import Path
+import os
 
 from odoo import Command, fields
 from odoo.tests.common import TransactionCase, new_test_user
+from odoo.tools import config
 
 PREFIX = 'gt_amazon_fba_inbound_shortages.'
 
 
-class FbaCase(TransactionCase):
+class FileStoreCase(TransactionCase):
+    @classmethod
+    def _gc_filestore(cls):
+        # Test infrastructure only: Windows refuses unlink of readonly files.
+        # Keep the real upstream collector and every test assertion enabled.
+        # No source bytes are changed and no production hook is installed.
+        if os.name == 'nt':
+            folder = Path(config.filestore(cls.registry.db_name)).resolve()
+            if folder.is_dir():
+                for item in folder.rglob('*'):
+                    if item.is_file():
+                        item.chmod(0o666)
+        return super()._gc_filestore()
+
+
+class FbaCase(FileStoreCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()

@@ -1,14 +1,14 @@
 """Independent committed transactions against dedicated test DB only."""
 from odoo import api, fields, Command
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase
+from .common import FileStoreCase
 from .test_claim_concurrency import TestClaimConcurrency
 from .test_receipt_concurrency import TestReceiptConcurrency
 from .test_concurrency import TestRealConcurrency
 
 
 @tagged('post_install', '-at_install', 'fba_phase5_concurrency')
-class TestRecoveryConcurrency(TransactionCase):
+class TestRecoveryConcurrency(FileStoreCase):
     _fixtures = TestRealConcurrency._fixtures
     _race = TestRealConcurrency._race
     receipt_fixture = TestReceiptConcurrency.fixture

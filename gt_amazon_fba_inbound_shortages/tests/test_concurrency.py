@@ -7,15 +7,15 @@ import logging
 from odoo import Command, api, fields
 from odoo.exceptions import UserError
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase, new_test_user
+from odoo.tests.common import new_test_user
 from psycopg2 import IntegrityError
 from psycopg2.errors import SerializationFailure
 
-from .common import PREFIX
+from .common import PREFIX, FileStoreCase
 
 
 @tagged('post_install', '-at_install', 'fba_concurrency')
-class TestRealConcurrency(TransactionCase):
+class TestRealConcurrency(FileStoreCase):
     def _fixtures(self, stock=False, draft=False):
         # Registry.cursor is replaced with TestCursor by TransactionCase. The verified
         # registry database connection opens independent real PostgreSQL transactions.

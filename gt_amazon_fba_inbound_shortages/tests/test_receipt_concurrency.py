@@ -2,13 +2,13 @@ import base64
 
 from odoo import api
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase
+from .common import FileStoreCase
 
 from .test_concurrency import TestRealConcurrency
 
 
 @tagged('post_install', '-at_install', 'fba_phase2', 'fba_receipt_concurrency')
-class TestReceiptConcurrency(TransactionCase):
+class TestReceiptConcurrency(FileStoreCase):
     _fixtures = TestRealConcurrency._fixtures
     _race = TestRealConcurrency._race
 

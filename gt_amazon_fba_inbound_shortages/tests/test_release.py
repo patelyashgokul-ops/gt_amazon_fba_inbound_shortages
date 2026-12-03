@@ -125,7 +125,7 @@ class TestRelease(TestRecoveryDemo, HttpCase):
         c,cash = self.combined()
         wizard=self.menv['gt.fba.import.wizard'].create({'company_id':self.company.id,'account_id':self.account.id,
             'shipment_id':self.s.id,'profile_id':self.profile.id,'filename':'SYNTHETIC-preview.csv',
-            'upload':base64.b64encode(b'Shipment ID,Merchant SKU,Received Quantity\nFBA-DEMO-001,SKU-001,190\n'),
+            'upload':BinaryBytes(b'Shipment ID,Merchant SKU,Received Quantity\nFBA-DEMO-001,SKU-001,190\n'),
             'manual_asof':'2026-11-03 12:00:00','manual_provenance':'SYNTHETIC QA normalized data'})
         targets = [('01_dashboard',self.env.ref('gt_amazon_fba_inbound_shortages.action_dashboard')),
                    ('02_seller_accounts',self.account),('03_sku_mapping',self.maps[0]),

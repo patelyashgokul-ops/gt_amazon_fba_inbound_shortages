@@ -1,13 +1,13 @@
 import base64
 
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase
+from .common import FileStoreCase
 
 from ..models import receipt_parser as p
 
 
 @tagged('post_install', '-at_install', 'fba_phase2')
-class TestReceiptParser(TransactionCase):
+class TestReceiptParser(FileStoreCase):
     def config(self, **kw):
         return dict(report_type='cumulative_snapshot', semantics='cumulative', delimiter=',',
                     encoding='auto', header_row=1, mapping=dict(p.DEFAULT_MAPPING),

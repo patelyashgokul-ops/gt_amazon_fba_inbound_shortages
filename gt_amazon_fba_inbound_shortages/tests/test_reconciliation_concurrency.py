@@ -1,13 +1,13 @@
 """Independent PostgreSQL sessions with real commits and serialization retries."""
 from odoo import api
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase
+from .common import FileStoreCase
 from .test_concurrency import TestRealConcurrency
 from .test_receipt_concurrency import TestReceiptConcurrency
 
 
 @tagged('post_install','-at_install','fba_phase3','fba_phase3_concurrency')
-class TestReconciliationConcurrency(TransactionCase):
+class TestReconciliationConcurrency(FileStoreCase):
     _fixtures=TestRealConcurrency._fixtures
     _race=TestRealConcurrency._race
     fixture=TestReceiptConcurrency.fixture

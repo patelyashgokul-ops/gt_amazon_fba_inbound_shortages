@@ -3,13 +3,13 @@ import base64
 from datetime import timedelta
 from odoo import api, fields, Command
 from odoo.tests import tagged
-from odoo.tests.common import TransactionCase
+from .common import FileStoreCase
 from .test_concurrency import TestRealConcurrency
 from .test_receipt_concurrency import TestReceiptConcurrency
 
 
 @tagged('post_install','-at_install','fba_phase4','fba_phase4_concurrency')
-class TestClaimConcurrency(TransactionCase):
+class TestClaimConcurrency(FileStoreCase):
     _fixtures=TestRealConcurrency._fixtures
     _race=TestRealConcurrency._race
     receipt_fixture=TestReceiptConcurrency.fixture
