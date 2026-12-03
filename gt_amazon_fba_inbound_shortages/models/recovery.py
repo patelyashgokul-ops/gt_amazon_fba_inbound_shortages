@@ -1,4 +1,4 @@
-ï»¿"""Internal analytical recovery ledger. Never creates stock or accounting entries."""
+Ã¯Â»Â¿"""Internal analytical recovery ledger. Never creates stock or accounting entries."""
 import math
 from odoo import api, fields, models, Command, _
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -135,7 +135,7 @@ class Recovery(models.Model):
             raise ValidationError(_('Cash allocations exceed the nonnegative verified transaction amount.'))
         cash = self.recovery_type in ('cash', 'cash_reverse')
         reverse = self.recovery_type.endswith('reverse')
-        if cash and self.amount <= 0 or not cash and (self.amount or not self.units):
+        if self.recovery_type == 'cash' and self.amount <= 0 or self.recovery_type == 'cash_reverse' and not (self.amount or self.units) or not cash and (self.amount or not self.units):
             raise ValidationError(_('Cash requires a positive amount; physical recovery requires units and no cash.'))
         if reverse:
             original = self.reversal_of_id

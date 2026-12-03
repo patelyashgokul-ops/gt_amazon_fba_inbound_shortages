@@ -386,3 +386,19 @@ class TestRecoveryOperations(FbaCase):
         r.action_verify_recovery();r.action_post_recovery()
         self.assertTrue(c.activity_ids.filtered(lambda a:a.summary=='FBA:%s:%s'%(c.id,other_key)))
         self.assertFalse(c.activity_ids.filtered(lambda a:a.summary=='FBA:%s:recovery-%s'%(c.id,r.id)))
+    def test_quantity_only_cash_reversal_after_monetary_clawback(self):
+        c=self.submitted();p=self.recovery(c,qty=2,amount=8);self.post(p)
+        money=self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash_reverse','amount':4,
+            'external_reference':'SYNTHETIC-AMOUNT-ONLY','source':'SYNTHETIC amount-only reversal',
+            'reversal_of_id':p.id,'reversal_reason':'SYNTHETIC cash clawback before unit clarification',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)]})
+        self.post(money)
+        quantity=self.menv['gt.fba.recovery'].create({'claim_id':c.id,'recovery_type':'cash_reverse','amount':0,
+            'external_reference':'SYNTHETIC-UNIT-CLARIFICATION','source':'SYNTHETIC later genuine unit confirmation, no additional cash movement',
+            'reversal_of_id':p.id,'reversal_reason':'SYNTHETIC one unit confirmed reversed independently from money',
+            'evidence_ids':[Command.set(c.evidence_ids.ids)],'line_ids':[Command.create({'identity':p.line_ids.identity,
+                'quantity':1,'cash_amount':0,'original_line_id':p.line_ids.id,'explanation':'SYNTHETIC unit-only correction',
+                'source_line_reference':'SYNTHETIC-UNIT-1'})]})
+        self.post(quantity)
+        self.assertEqual((c.actual_net_cash,c.total_recovered_units,c.unresolved_units),(4,1,1))
+        self.assertFalse(c.cash_variance_available)

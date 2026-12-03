@@ -163,7 +163,8 @@ class AllocationWizard(models.TransientModel):
             prior = c.cash_allocation_ids.filtered(lambda a: a.payment_id == p)
             used = sum(a.cash_amount * (-1 if a.original_id else 1) for a in prior)
             if self.operation == 'allocate':
-                if p.currency_id.compare_amounts(used + self.cash_amount, min(p.unallocated_cash, p.effective_amount)) > 0 or rows[self.identity]['recovered'] + self.quantity > rows[self.identity]['submitted']:
+                source_unallocated = p.unallocated_cash - sum(r.unallocated_cash for r in p.reversal_ids if r.state == 'posted')
+                if p.currency_id.compare_amounts(used + self.cash_amount, min(source_unallocated, p.effective_amount)) > 0 or rows[self.identity]['recovered'] + self.quantity > rows[self.identity]['submitted']:
                     raise ValidationError(_('Allocation exceeds remaining payment amount or submitted units.'))
                 original = False
             else:
@@ -198,6 +199,10 @@ class RecoveryReviewSeparation(models.Model):
         super()._cash_ledger()
         for r in self:
             if r.recovery_type == 'cash' and r.state in ('posted', 'fully_reversed'):
+                allocations = r.claim_id.cash_allocation_ids.filtered(lambda a: a.payment_id == r)
+                r.ledger_cash_units += sum(a.quantity * (-1 if a.original_id else 1) for a in allocations)
+                basis = {a['identity']: a['unit_cost'] for a in r.claim_id._effective_baseline()}
+                r.ledger_cost_equivalent += sum(a.quantity * basis[a.identity] * (-1 if a.original_id else 1) for a in allocations)
                 r.ledger_unallocated_cash -= sum(r.company_currency_id.round(a.cash_amount * r.exchange_rate) * (-1 if a.original_id else 1)
                     for a in r.claim_id.cash_allocation_ids if a.payment_id == r)
 
@@ -282,3 +287,52 @@ class CashAllocationCurrencyScope(models.Model):
             if len(super()._read_group(domain, ['currency_id'], ['__count'])) > 1:
                 raise UserError(_('Select one original payment currency for later cash allocation analysis.'))
         return super()._read_group(domain, groupby, aggregates, **kwargs)
+
+
+class EffectiveCashAllocationUnits(models.Model):
+    _inherit = 'gt.fba.recovery'
+
+    @api.depends('state', 'line_ids.quantity', 'amount', 'reversal_ids.state', 'reversal_ids.line_ids.quantity',
+        'reversal_ids.amount', 'claim_id.cash_allocation_ids')
+    def _effective(self):
+        super()._effective()
+        for recovery in self:
+            if recovery.recovery_type == 'cash':
+                recovery.effective_units += sum(a.quantity * (-1 if a.original_id else 1)
+                    for a in recovery.claim_id.cash_allocation_ids if a.payment_id == recovery)
+
+
+class AllocatedCashVariance(models.Model):
+    _inherit = 'gt.fba.claim'
+
+    @api.depends('submitted_revision_id', 'cash_allocation_ids', 'amendment_ids', 'recovery_ids.state',
+        'recovery_ids.company_amount', 'recovery_ids.line_ids.quantity', 'recovery_ids.line_ids.cash_amount',
+        'recovery_ids.recovery_date', 'recovery_review_ids.state', 'recovery_resolution')
+    def _recovery_metrics(self):
+        super()._recovery_metrics()
+        for c in self:
+            posted = c.recovery_ids.filtered(lambda r: r.state in ('posted', 'fully_reversed'))
+            reversals = posted.filtered(lambda r: r.recovery_type == 'cash_reverse')
+            unknown_payments = reversals.filtered(lambda r: r.currency_id.compare_amounts(r.unallocated_cash, 0) > 0).reversal_of_id
+            variance = 0
+            available = False
+            for payment in posted.filtered(lambda r: r.recovery_type == 'cash' and r not in unknown_payments):
+                for line in payment.line_ids:
+                    reversed_lines = reversals.line_ids.filtered(lambda a: a.original_line_id == line)
+                    qty = line.quantity - sum(reversed_lines.mapped('quantity'))
+                    amount = c.currency_id.round(line.cash_amount * payment.exchange_rate) - sum(
+                        c.currency_id.round(a.cash_amount * a.recovery_id.exchange_rate) for a in reversed_lines)
+                    if qty > 0 and line.cash_amount:
+                        variance += amount - qty * line.unit_cost
+                        available = True
+            basis = {s['identity']: s['unit_cost'] for s in c._effective_baseline()}
+            for allocation in c.cash_allocation_ids.filtered(lambda a: not a.original_id and a.payment_id not in unknown_payments):
+                corrections = c.cash_allocation_ids.filtered(lambda a: a.original_id == allocation)
+                qty = allocation.quantity - sum(corrections.mapped('quantity'))
+                amount = c.currency_id.round(allocation.cash_amount * allocation.payment_id.exchange_rate) - sum(
+                    c.currency_id.round(a.cash_amount * a.payment_id.exchange_rate) for a in corrections)
+                if qty > 0 and allocation.cash_amount:
+                    variance += amount - qty * basis[allocation.identity]
+                    available = True
+            c.cash_variance = variance
+            c.cash_variance_available = available
