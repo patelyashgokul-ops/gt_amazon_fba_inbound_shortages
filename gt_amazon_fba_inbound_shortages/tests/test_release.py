@@ -14,6 +14,7 @@ import zipfile
 from odoo import Command, fields
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, ChromeBrowser, new_test_user
+from odoo.tools.binary import BinaryBytes
 from .test_recovery_demo import TestRecoveryDemo
 from .test_claims import TestClaims
 
@@ -111,7 +112,7 @@ class TestRelease(TestRecoveryDemo, HttpCase):
 
     def test_release_pdf_other_currency_and_logo(self):
         self.company.currency_id = self.env.ref('base.EUR')
-        self.company.logo = base64.b64encode((Path(__file__).resolve().parents[1]/'static/description/icon.png').read_bytes())
+        self.company.logo = BinaryBytes((Path(__file__).resolve().parents[1]/'static/description/icon.png').read_bytes())
         self.s,self.dispatch,self.carton,self.content = self.ready()
         self.s.action_freeze_dispatch()
         c = TestClaims.prepare(self)
