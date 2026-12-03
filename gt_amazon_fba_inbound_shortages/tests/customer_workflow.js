@@ -60,9 +60,9 @@
         const option=await wait(()=>all('.o-autocomplete--dropdown-item').find(e=>e.textContent.includes(value) && !e.textContent.trim().startsWith('Create')),'choice '+name+' = '+value);
         option.click(); await pause(350);
     };
-    const click = async (name,root=scope()) => {
+    const click = async (name,root=null) => {
         const before=downloads.length;
-        (await wait(()=>all('button[name="'+name+'"]',root)[0],'button '+name)).click();
+        (await wait(()=>all('button[name="'+name+'"]',root||scope())[0],'button '+name)).click();
         if(['action_generate_claim_pdf','action_export_claim_package'].includes(name)){
             await wait(()=>downloads.length>before,'completed export '+name);
             const response=await fetch(downloads[before],{credentials:'same-origin'});
