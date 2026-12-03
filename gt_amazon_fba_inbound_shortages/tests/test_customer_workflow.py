@@ -4,8 +4,12 @@ Only users, a product and an actually completed standard stock transfer are
 fixtures. The browser creates every FBA business record in the target workflow.
 """
 import json
+import hashlib
+import io
 from pathlib import Path
+from pathlib import PurePosixPath
 from unittest.mock import patch
+import zipfile
 
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase, ChromeBrowser
@@ -31,6 +35,9 @@ class TestCustomerWorkflow(FbaCase, HttpCase):
         original=ChromeBrowser._wait_code_ok
         def capture(browser,*args,**kwargs):
             result=original(browser,*args,**kwargs)
+            observed=browser._websocket_request('Runtime.evaluate',params={
+                'expression':'JSON.stringify(window.gtFbaCustomerDownloadMetadata)','returnByValue':True})
+            self.browser_downloads=json.loads(observed['result']['value'])
             browser.take_screenshot(prefix='customer_complete_resolution_').result(timeout=10)
             return result
         with patch.object(ChromeBrowser,'_wait_code_ok',capture):
@@ -61,10 +68,37 @@ class TestCustomerWorkflow(FbaCase, HttpCase):
         self.assertTrue(claim.recovery_review_ids.filtered(lambda r:r.state=='dismissed'))
         self.assertEqual((picking.state,move.quantity),('done',10))
         self.assertTrue(claim.export_ids.filtered(lambda e:e.export_type=='zip' and e.status=='success'))
+        self.assertEqual(len(self.browser_downloads),3)
+        artifact_root=Path(__file__).resolve().parents[1]/'.test/phase_06'
+        for download in self.browser_downloads:
+            export=claim.export_ids.filtered(lambda e:e.action_download()['url']==download['url'])
+            self.assertEqual(len(export),1)
+            raw=bytes(export.attachment_id.raw)
+            self.assertEqual((len(raw),hashlib.sha256(raw).hexdigest()),(download['bytes'],download['sha256']))
+            destination=artifact_root/('exports' if export.export_type=='zip' else 'reports')/'customer_workflow'
+            destination.mkdir(parents=True,exist_ok=True);(destination/export.filename).write_bytes(raw)
+            if export.export_type=='zip':
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    self.assertIsNone(archive.testzip())
+                    names=archive.namelist();self.assertEqual(len(names),len(set(names)))
+                    for name in names:
+                        self.assertFalse(PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts or '\\' in name)
+                    prefix=claim.name+'/'
+                    for checksum in archive.read(prefix+'09_SHA256SUMS.txt').decode().splitlines():
+                        digest,path=checksum.split('  ',1)
+                        self.assertEqual(hashlib.sha256(archive.read(prefix+path)).hexdigest(),digest)
+                    manifest=json.loads(archive.read(prefix+'08_Evidence_Manifest.json'))
+                    for item in manifest['evidence']:
+                        evidence=self.menv['gt.fba.evidence'].browse(item['id'])
+                        self.assertEqual(evidence.claim_id,claim);self.assertTrue(evidence.external_share);self.assertFalse(evidence.confidential)
+                        self.assertEqual(archive.read(item['archive_path']),bytes(evidence.attachment_id.raw))
+                    report_folder=artifact_root/'reports/customer_workflow';report_folder.mkdir(parents=True,exist_ok=True)
+                    (report_folder/(claim.name+'_R%02d_package_summary.pdf'%export.revision_id.number)).write_bytes(archive.read(prefix+'00_Claim_Summary.pdf'))
         result={'status':'PASSED','synthetic':True,'method':'One native browser session, customer configuration through resolution',
             'shipment_id':shipment.id,'claim_id':claim.id,'state':claim.state,'dispatched':shipment.dispatched_units,
             'received':shipment.receipt_units,'submitted':claim.effective_submitted_units,'recovered':claim.total_recovered_units,
             'unresolved':claim.unresolved_units,'net_cash':claim.actual_net_cash,
+            'browser_downloads':self.browser_downloads,
             'fixtures':'Users, product, warehouse and completed standard transfer only; target FBA account/mapping/profile/policy/shipment/carton/import/claim/evidence/recoveries created through native UI'}
         target=Path(__file__).resolve().parents[1]/'.test/phase_06/ui';target.mkdir(parents=True,exist_ok=True)
         (target/'customer_complete_workflow.json').write_text(json.dumps(result,indent=2))

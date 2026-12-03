@@ -2,6 +2,7 @@
     const f = __FIXTURES__;
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     const downloads=[];
+    window.gtFbaCustomerDownloadMetadata=[];
     const nativeSend=XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send=function(body){
         if(typeof body==='string' && (body.includes('action_generate_claim_pdf')||body.includes('action_export_claim_package'))){
@@ -69,6 +70,9 @@
             const bytes=new Uint8Array(await response.arrayBuffer());
             if(name==='action_generate_claim_pdf' && new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw new Error('Customer PDF signature invalid');
             if(name==='action_export_claim_package' && (bytes[0]!==80||bytes[1]!==75))throw new Error('Customer ZIP signature invalid');
+            const digest=await crypto.subtle.digest('SHA-256',bytes);
+            const sha256=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+            window.gtFbaCustomerDownloadMetadata.push({action:name,url:downloads[before],bytes:bytes.length,sha256});
             console.log('CUSTOMER DOWNLOAD: '+name+' '+bytes.length+' actual bytes');
         }
         await pause(450);
